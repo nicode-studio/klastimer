@@ -1,0 +1,21 @@
+{
+  "name": "klastimer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Een mooie focustimer voor de klas",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^5.3.1",
+    "three": "^0.185.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

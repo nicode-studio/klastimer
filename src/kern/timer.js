@@ -8,7 +8,7 @@ export class FocusTimer {
   emit(e) { this.subs.forEach(f => f(e, this)); }
   setMinutes(m) {
     if (this.state !== 'idle') return;
-    this.minutes = Math.min(20, Math.max(1, Math.round(m))); this.total = this.minutes * 60000; this.emit('minutes');
+    this.minutes = Math.min(60, Math.max(1, Math.round(m))); this.total = this.minutes * 60000; this.emit('minutes');
   }
   // 'total' kan korter zijn dan minutes*60s: dat gebruikt de snelle voorvertoning.
   start(total = this.minutes * 60000) {
