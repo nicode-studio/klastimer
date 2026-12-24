@@ -103,10 +103,10 @@ export function veldU({ g1 = '#5f9a3a', g2 = '#8fbe4c', g3 = '#d3cf69', vlekken 
   return { g1: { value: C(g1) }, g2: { value: C(g2) }, g3: { value: C(g3) }, vlekken: { value: l }, nv: { value: vlekken.length } };
 }
 
-export function grond(L, veld, h, { x0 = -90, x1 = 90, z0 = -150, z1 = 16, nx = 150, nz = 150, pad = '0.', akker = [-34, -52], extra = '' } = {}) {
+export function grond(L, veld, h, { x0 = -90, x1 = 90, z0 = -150, z1 = 16, nx = 150, nz = 150, pad = '0.', akker = [-34, -52], extra = '', mx = 1.6, mz = 1.7 } = {}) {
   const P = [], I = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
-    const u = i / nx * 2 - 1, x = lerp(x0, x1, (Math.sign(u) * Math.pow(Math.abs(u), 1.6) + 1) / 2), z = lerp(z1, z0, Math.pow(j / nz, 1.7));
+    const u = i / nx * 2 - 1, x = lerp(x0, x1, (Math.sign(u) * Math.pow(Math.abs(u), mx) + 1) / 2), z = lerp(z1, z0, Math.pow(j / nz, mz));
     P.push(x, h(x, z), z);
     if (i < nx && j < nz) { const k = j * (nx + 1) + i; I.push(k, k + 1, k + nx + 1, k + 1, k + nx + 2, k + nx + 1); }
   }

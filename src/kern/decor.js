@@ -54,3 +54,43 @@ export function schaap() {
 }
 
 export const bloem = (kleur, hart) => { const l = [verf(cil(.007, .01, .3, 5).translate(0, .15, 0), '#6da044')]; for (let i = 0; i < 6; i++) l.push(verf(bol(.045, 8, 5).scale(1.25, .35, .75).translate(.06, 0, 0).rotateZ(.25).rotateY(i * 1.047).translate(0, .31, 0), kleur)); l.push(verf(bol(.034, 8, 6).translate(0, .325, 0), hart)); return voegSamen(l); };
+
+// Eén familie van personages voor alle werelden: ronde hoofden, blozende wangen en eenvoudige kleren.
+// Voeten op y = 0, ongeveer 2,2 hoog, kijkt naar +z. Geeft een lijst gekleurde geometrieën.
+export function poppetje({ haar = 'kort', haarK = '#6b4327', huid = '#f7cda6', trui = '#ff6f5b', broek = '#3f5f8f', benen = true, armen = true, muts } = {}) {
+  const l = [], v = (g, k) => l.push(verf(g, k)), H = 1.62, blos = C(huid).lerp(C('#ff6f61'), .42), wit = C('#ffffff');
+  if (benen) for (const q of [-1, 1]) { v(new THREE.CapsuleGeometry(.115, .36, 6, 16).translate(q * .15, .36, 0), broek); v(bol(.15, 20, 14).scale(1, .68, 1.4).translate(q * .16, .1, .06), '#fff3df'); v(bol(.152, 20, 8).scale(1, .3, 1.42).translate(q * .16, .045, .06), '#d9694f'); }
+  // trui met boord en kraag
+  v(new THREE.LatheGeometry(new THREE.SplineCurve([[.02, .5], [.27, .52], [.325, .66], [.3, .9], [.215, 1.12], [.11, 1.22], [.02, 1.23]].map(p => new THREE.Vector2(...p))).getPoints(40), 40).scale(1, 1, .86), (c, x, y) => { c.set(trui); if (y < .6) c.multiplyScalar(.8); else if (y > .78 && y < .87) c.lerp(wit, .75); });
+  v(new THREE.TorusGeometry(.13, .05, 12, 28).rotateX(Math.PI / 2).translate(0, 1.19, 0), C(trui).lerp(wit, .35).getStyle());
+  if (armen) for (const q of [-1, 1]) for (const g of arm(q, trui, huid)) l.push(g.rotateZ(q * .32).translate(q * .23, 1.07, 0));
+  // hoofd: iets breder bij de wangen, met de blos in de huid geschilderd
+  const kop = bol(.5, 56, 42), p = kop.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) / .5; p.setX(i, p.getX(i) * (1.02 + .07 * smooth(.35, -.35, y) * smooth(-1, -.4, y))); p.setY(i, p.getY(i) * .94); } kop.computeVertexNormals();
+  v(kop.translate(0, H, 0), (c, x, y, z) => { c.set(huid); if (z > 0) c.lerp(blos, .85 * smooth(.15, .05, Math.hypot(Math.abs(x) - .3, (y - H + .13) * 1.25))); });
+  for (const q of [-1, 1]) {
+    v(bol(.095, 18, 14).scale(.6, 1, .8).translate(q * .515, H - .03, 0), huid);
+    v(bol(.062, 20, 16).scale(.86, 1.25, .45).translate(q * .175, H + .015, .458), '#33262b'); v(bol(.021, 10, 8).scale(1, 1, .5).translate(q * .175 + .02, H + .05, .486), '#ffffff');
+    v(new THREE.TorusGeometry(.062, .013, 8, 16, 1.7).rotateZ(.72).scale(1, .8, 1).translate(q * .18, H + .09, .452), C(haarK).multiplyScalar(.75).getStyle());
+  }
+  v(bol(.042, 14, 10).scale(1.1, .85, .8).translate(0, H - .065, .497), C(huid).lerp(blos, .55).getStyle());
+  v(new THREE.TorusGeometry(.1, .015, 8, 24, 2.3).rotateZ(-2.72).translate(0, H - .115, .478), '#a3473e');
+  // haar: een kapje met daarop losse lokken
+  const kap = (a, k = haarK) => v(new THREE.SphereGeometry(.535, 44, 26, 0, 6.2832, 0, a).rotateX(-.42).translate(0, H + .015, -.025), k), lok = (x, y, z, r, sx = 1, sy = 1, draai = 0) => v(bol(r, 20, 14).scale(sx, sy, .8).rotateZ(draai).translate(x, H + y, z), (c, a, b) => c.set(haarK).multiplyScalar(.9 + .22 * smooth(H - .1, H + .5, b)));
+  if (haar === 'krul') { const R = rng(9); kap(1.7); for (let i = 0; i < 34; i++) { const a = i * 2.39996, y = 1 - i / 34 * 1.02, q = Math.sqrt(1 - y * y), x = Math.cos(a) * q, z = Math.sin(a) * q; if (z > .55 && y < .5) continue; lok(x * .52, y * .5 + .06, z * .5 - .06, .135 + R() * .03); } }
+  else {
+    kap(1.62); for (const [x, y, z, r, sx, sy, d] of [[-.3, .3, .33, .15, 1.35, .75, .75], [-.08, .37, .37, .16, 1.4, .72, .28], [.17, .35, .36, .15, 1.35, .72, -.35], [.35, .24, .28, .13, 1.2, .75, -.9]]) lok(x, y, z, r, sx, sy, d);
+    if (haar === 'staart') for (const q of [-1, 1]) { lok(q * .56, .1, -.1, .17, .95, 1.1); lok(q * .64, -.12, -.1, .13, .85, 1.35, q * .25); v(new THREE.TorusGeometry(.085, .035, 8, 18).rotateY(Math.PI / 2).translate(q * .475, H + .14, -.08), '#ff6f5b'); }
+    else { lok(.05, .52, .02, .11, .8, 1.3, -.5); lok(-.06, .51, -.02, .1, .8, 1.2, .4); }
+  }
+  if (muts) { v(new THREE.SphereGeometry(.57, 40, 22, 0, 6.2832, 0, 1.35).rotateX(-.3).translate(0, H + .07, -.03), muts); v(new THREE.TorusGeometry(.545, .07, 12, 48).rotateX(Math.PI / 2 - .3).translate(0, H + .185, -.06), C(muts).lerp(wit, .6).getStyle()); v(bol(.13, 18, 12).translate(0, H + .66, -.2), '#fff3df'); }
+  return l;
+}
+const arm = (q, trui, huid) => [verf(new THREE.CapsuleGeometry(.085, .3, 6, 16).translate(0, -.2, 0), (c, x, y) => c.set(trui).multiplyScalar(y < -.32 ? .82 : 1)), verf(bol(.1, 18, 14).translate(0, -.47, 0), huid)];
+
+// Personage met beweegbare armen. zwaai(0) = armen omlaag, zwaai(1) = juichen.
+export function kind(m, o = {}) {
+  const g = new THREE.Group(), { trui = '#ff6f5b', huid = '#f7cda6' } = o; g.add(new THREE.Mesh(voegSamen(poppetje({ ...o, armen: false })), m));
+  const a = [-1, 1].map(q => { const n = new THREE.Mesh(voegSamen(arm(q, trui, huid)), m); n.position.set(q * .23, 1.07, 0); g.add(n); return n; });
+  g.zwaai = (k, t) => a.forEach((n, i) => { const q = i ? 1 : -1; n.rotation.z = q * (.32 + 2.2 * k + .3 * k * Math.sin(t * 9 + i)); }); g.zwaai(0, 0);
+  return g;
+}
