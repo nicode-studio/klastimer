@@ -11,6 +11,7 @@
 <body>
 <div id="sluier" role="status"><span>Even laden…</span></div>
 
+<div id="etiket" aria-hidden="true"><b></b><span></span></div>
 <header id="klok" role="timer" aria-label="Resterende tijd"><div id="tijd">10:00</div><div id="status"></div></header>
 
 <nav id="hulp" class="glas ui" aria-label="Instellingen">
@@ -27,9 +28,9 @@
 </section>
 
 <div id="balk" class="glas ui" role="toolbar" aria-label="Timer">
+  <button id="bWereld" class="wereld" aria-expanded="false" aria-controls="pWereld" title="Wereld kiezen (W)"><img alt="" width="44" height="44"><span></span><svg class="pijl" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></svg></button>
+  <i></i>
   <div class="groep" id="gKlaar">
-    <button id="bWereld" class="wereld" aria-expanded="false" aria-controls="pWereld" title="Wereld kiezen (W)"><img alt="" width="44" height="44"><span></span><svg class="pijl" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></svg></button>
-    <i></i>
     <button id="bMin" class="rond" aria-label="Eén minuut minder"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
     <button id="bTijd" class="duur" aria-expanded="false" aria-controls="pTijd" title="Duur kiezen"><b>10</b> min</button>
     <button id="bPlus" class="rond" aria-label="Eén minuut meer"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>

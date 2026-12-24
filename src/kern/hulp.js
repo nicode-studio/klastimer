@@ -7,6 +7,9 @@ export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 
+// Het podium zet dit aan wanneer het toestel niet kan volgen; werelden tekenen dan minder gras.
+export const toestel = { traag: false };
+
 // Voorspelbaar toeval: elke wereld ziet er bij elke start hetzelfde uit.
 export function rng(seed) {
   return () => {

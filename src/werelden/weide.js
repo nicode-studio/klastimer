@@ -2,57 +2,8 @@
 import * as THREE from 'three';
 import { V, C, RUIS, rng, clamp, lerp, smooth, noise, fbm, verf, voegSamen } from '../kern/hulp.js';
 import { bakSchaduw, maakLicht, tekening, lucht, veldU, grond, gras, kruinen, trossen } from '../kern/natuur.js';
-
-const bol = (r, a = 24, b = 18) => new THREE.SphereGeometry(r, a, b);
-const cil = (a, b, h, n = 24, s = 1) => new THREE.CylinderGeometry(a, b, h, n, s);
-const doos = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-
-// Buis die onderweg dunner wordt, voor stammen en takken.
-function tak(punten, r0, r1, n = 26, m = 12) {
-  const c = new THREE.CatmullRomCurve3(punten.map(p => V(...p))), g = new THREE.TubeGeometry(c, n, 1, m), p = g.attributes.position;
-  for (let i = 0; i <= n; i++) {
-    const o = c.getPointAt(i / n), t = i / n;
-    for (let j = 0; j <= m; j++) { const k = i * (m + 1) + j, a = j / m * 6.283, r = lerp(r0, r1, Math.pow(t, .7)) * (1 + .09 * Math.sin(a * 3 + t * 5) + .3 * smooth(.12, 0, t)); p.setXYZ(k, o.x + (p.getX(k) - o.x) * r, o.y + (p.getY(k) - o.y) * r, o.z + (p.getZ(k) - o.z) * r); }
-  }
-  g.computeVertexNormals();
-  return verf(g, (k, x, y, z) => k.set('#7b5238').lerp(C('#a9794f'), noise(Math.atan2(z, x) * 4 + x * 5, y * 1.4)));
-}
-
-function huisje(dak, muur = '#fff1d8', zaad = 1) {
-  const l = [], R = rng(zaad), v = (g, k, x = 0, y = 0, z = 0) => l.push(verf(g.translate(x, y, z), k)), kd = C(dak), balk = '#8a5a3c';
-  // gevel met een dak dat onderaan zwierig uitloopt
-  const hoogte = z => 2.32 - 1.62 * Math.pow(Math.min(1.3, Math.abs(z)) / 1.12, .82) + .16 * smooth(.85, 1.3, Math.abs(z));
-  const s = new THREE.Shape(); s.moveTo(-.86, 0); s.lineTo(.86, 0); for (let i = 0; i <= 16; i++) { const z = .86 - i / 16 * 1.72; s.lineTo(z, hoogte(z) - .06); } s.closePath();
-  v(new THREE.ExtrudeGeometry(s, { depth: 2.1, bevelEnabled: false }).rotateY(Math.PI / 2), (c, x, y) => c.set(muur).lerp(C('#e2c9a2'), smooth(.45, 0, y) * .6 + noise(x * 3, y * 3) * .14), -1.05);
-  v(doos(2.2, .16, 1.82), (c, x, y, z) => c.set('#b9ab98').lerp(C('#8f8374'), noise(x * 6, z * 6)), 0, .07, 0);
-  for (const q of [-1, 1]) for (let i = 0; i < 11; i++) { // rijen dakpannen
-    const z0 = i / 11 * 1.24 + .02, z1 = z0 + .19, y0 = hoogte(z0), y1 = hoogte(z1), a = Math.atan2(y0 - y1, z1 - z0);
-    for (let j = 0; j < 15; j++) { const g = new THREE.SphereGeometry(.105, 7, 5).scale(.92, .3, 1.5); g.rotateX(q * (a - .1)); const f = .78 + R() * .34, warm = R() * .16;
-      v(g, c => c.copy(kd).multiplyScalar(f).lerp(C('#f0b27a'), warm), -1.18 + (j + (i % 2) * .5) * .163, (y0 + y1) / 2 + .045, q * (z0 + z1) / 2); }
-  }
-  { const p = [], n = 20; for (let i = 0; i <= n; i++) { const z = -1.28 + i / n * 2.56; p.push([z, hoogte(z) + .02]); } for (let i = 0; i < n; i++) { const [za, ya] = p[i], [zb, yb] = p[i + 1], g = doos(2.4, .05, Math.hypot(zb - za, yb - ya) + .02); g.rotateX(-Math.atan2(yb - ya, zb - za)); v(g, c => c.copy(kd).multiplyScalar(.62), 0, (ya + yb) / 2 - .02, (za + zb) / 2); } }
-  for (let j = 0; j < 13; j++) v(bol(.1, 9, 6).scale(1.25, .7, .8), c => c.copy(kd).multiplyScalar(.95), -1.14 + j * .19, 2.36, 0);
-  v(doos(.34, .95, .34), (c, x, y, z) => c.set('#c58663').lerp(C('#96573f'), noise(x * 22, y * 13 + z * 9)), .6, 2.02, -.34); v(doos(.42, .09, .42), '#f1e2c8', .6, 2.52, -.34); for (const x of [-.08, .08]) v(cil(.06, .07, .16, 10), '#a4553c', .6 + x, 2.62, -.34);
-  // vakwerk op de zijgevels
-  for (const x of [-1.07, 1.07]) { v(doos(.05, .09, 1.6), balk, x, .95, 0); v(doos(.05, 1.9, .09), balk, x, 1.0, 0); for (const q of [-1, 1]) { const g = doos(.05, .8, .07); g.rotateX(q * .6); v(g, balk, x, 1.36, q * .3); v(doos(.05, .95, .09), balk, x, .5, q * .8); } }
-  for (const x of [-1.02, 1.02]) v(doos(.1, .86, .06), balk, x, .5, .87);
-  // deur met luifel en trapje
-  v(doos(.5, .8, .05), '#e9d3ae', 0, .5, .87); v(doos(.4, .72, .07), '#3f8790', 0, .48, .88); for (const x of [-.1, .1]) v(doos(.012, .7, .08), '#2f6a72', x, .48, .882); v(bol(.028, 8, 6), '#ffd977', .13, .48, .93); v(cil(.09, .09, .08, 18).rotateX(Math.PI / 2), '#ffdf9a', 0, .68, .885);
-  v(doos(.66, .09, .3), '#c9bba6', 0, .06, 1.05); v(doos(.5, .09, .2), '#d8cbb6', 0, .12, 1.0);
-  for (const x of [-.66, .66]) { v(doos(.42, .44, .05), '#fffaf0', x, .6, .865); v(doos(.33, .35, .06), '#ffd58a', x, .6, .868); v(doos(.03, .35, .08), '#fffaf0', x, .6, .868); v(doos(.33, .03, .08), '#fffaf0', x, .62, .868); for (const q of [-1, 1]) v(doos(.13, .46, .04), '#4a9aa0', x + q * .285, .6, .88);
-    v(doos(.5, .11, .15), '#a9683f', x, .33, .94); for (let i = 0; i < 11; i++) v(bol(.045 + R() * .02, 7, 5), ['#ff6f83', '#ffd24f', '#ffffff', '#ff9ec2', '#5fa04a', '#5fa04a'][R() * 6 | 0], x - .21 + i * .042, .41 + R() * .05, .93 + R() * .06); }
-  return voegSamen(l);
-}
-
-function schaap() {
-  const l = [], R = rng(6), v = (g, k, x, y, z) => l.push(verf(g.translate(x, y, z), k));
-  for (let i = 0; i < 26; i++) { const a = R() * 6.283, u = R() * 2 - 1, q = Math.sqrt(1 - u * u); v(bol(.17, 10, 8), '#fffaf0', Math.cos(a) * q * .36, .55 + u * .2, Math.sin(a) * q * .23); }
-  v(bol(.3, 14, 10), '#fffaf0', 0, .55, 0);
-  for (const [x, z] of [[-.22, -.12], [-.22, .12], [.22, -.12], [.22, .12]]) v(cil(.04, .035, .35, 8), '#5b4a47', x, .17, z);
-  const kop = [verf(bol(.15, 14, 10).scale(1.25, 1, .85), '#5b4a47'), verf(bol(.13, 10, 8).translate(-.08, .12, 0), '#fffaf0')];
-  for (const z of [-1, 1]) kop.push(verf(bol(.06, 8, 6).scale(.6, .5, 1.5).translate(-.05, .05, z * .16), '#5b4a47'), verf(bol(.022, 8, 6).translate(.1, .05, z * .1), '#ffffff'));
-  return [voegSamen(l), voegSamen(kop)];
-}
+import { bloem, bol, cil, doos, huisje, schaap, tak } from '../kern/decor.js';
+import { confetti } from '../kern/feest.js';
 
 export default function maak(r3) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, .3, 500), R = rng(21);
@@ -87,7 +38,6 @@ export default function maak(r3) {
 
   // --- bloemen ---
   {
-    const bloem = (kleur, hart) => { const l = [verf(cil(.007, .01, .3, 5).translate(0, .15, 0), '#6da044')]; for (let i = 0; i < 6; i++) l.push(verf(bol(.045, 8, 5).scale(1.25, .35, .75).translate(.06, 0, 0).rotateZ(.25).rotateY(i * 1.047).translate(0, .31, 0), kleur)); l.push(verf(bol(.034, 8, 6).translate(0, .325, 0), hart)); return voegSamen(l); };
     const M = tekening(L, { buig: .1, dubbel: true }), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     [['#ffffff', '#ffc53d', 1], ['#ff8fa3', '#fff1b8', 9], ['#ffd34e', '#f09a2e', 17], ['#8fa8f5', '#fff1b8', 25]].forEach(([k, hart, zaad]) => {
       const l = [];
@@ -212,18 +162,33 @@ export default function maak(r3) {
   werpers.push(bosK, grote, ...scene.children.filter(q => q.isInstancedMesh && q.material === T));
   scene.updateMatrixWorld(true); bakSchaduw(r3, scene, L, werpers);
 
-  const o = V(), kijk = V(); let dv = 11;
+  // --- einde: een geruit doekje met strik sluit de pot, de bijen dansen in een kring ---
+  const doek = new THREE.Group(); doek.visible = false; pot.add(doek);
+  {
+    const g = new THREE.CircleGeometry(1.32, 72, 0, 6.2832), n = 14, P = [], K = [], I = [], m = 72, k = new THREE.Color();
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const a = j / m * 6.28319, q = i / n * 1.34, val = smooth(.84, .9, q), y = -val * .3 - Math.max(0, q - .9) * .55 + .05 * (1 - (q / .9) ** 2) * (q < .9), rr = Math.min(q, .9) + Math.max(0, q - .9) * .62 + (q > .92 ? .05 * Math.sin(a * 15) * smooth(.92, 1.3, q) : 0), x = Math.cos(a) * rr, z = Math.sin(a) * rr; P.push(x, y, z);
+      const u = Math.floor(Math.cos(a) * q / .155 + 40) % 2, w = Math.floor(Math.sin(a) * q / .155 + 40) % 2; k.set(u && w ? '#e5484d' : u || w ? '#f59a97' : '#fff6ea'); K.push(k.r, k.g, k.b); if (i < n && j < m) { const o = i * (m + 1) + j; I.push(o, o + 1, o + m + 1, o + 1, o + m + 2, o + m + 1); } }
+    g.dispose(); const d = new THREE.BufferGeometry(); d.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); d.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); d.setIndex(I); d.computeVertexNormals(); voeg(d, tekening(L, { dubbel: true }), 0, HP + .07, 0, doek);
+    const l = [verf(new THREE.TorusGeometry(.905, .045, 10, 64).rotateX(Math.PI / 2).translate(0, HP - .25, 0), '#3f8fb0')];
+    for (const q of [-1, 1]) { l.push(verf(new THREE.TorusGeometry(.17, .045, 10, 26).scale(1.35, .8, 1).rotateZ(q * .35).translate(q * .24, HP - .19, .95), '#3f8fb0')); const c = cil(.05, .035, .5, 10); c.rotateZ(q * .5); l.push(verf(c.translate(q * .16, HP - .5, .98), '#357d9c')); } l.push(verf(bol(.085, 14, 10).translate(0, HP - .22, .97), '#4ba3c6')); voeg(voegSamen(l), T, 0, 0, 0, doek);
+  }
+  const feest = confetti(['#ff8fa3', '#ffffff', '#ffd34e', '#8fa8f5', '#ff9a6b'], { n: 260, bron: [[-2.6, .4, 2.2], [2.8, .4, 2]], kracht: 7.5 }); scene.add(feest);
+  const kring = (u, t, o) => { const a = u * 6.2832 + t * .75; return pot.getWorldPosition(o).add(hp.set(Math.cos(a) * 2.25, 2.05 + Math.sin(a * 3 + t) * .22 + Math.cos(a) * .25, Math.sin(a) * 1.7)); };
+
+  const o = V(), kijk = V(), hp = V(), kp = V(); let dv = 11, e = 0;
   return {
     scene, camera, gloed: .16, drempel: 1.02, vignet: .2, diepte: .16, warm: .55, scherpte: { op: 11.2, voor: 5.5, achter: 34, marge: 5, straal: .0085 }, opzij: .11, omlaag: .05,
     status: () => '',
     maat(a) { camera.fov = a < 1 ? 47 : 36; dv = a < 1 ? lerp(12.6, 10.6, smooth(.45, 1, a)) : 10.8; },
-    zet(p, t, klaar) {
-      L.uT.value = t;
+    zet(p, t, klaar, dt = .016) {
+      L.uT.value = t; e = klaar ? e + dt : 0;
+      const dicht = smooth(.5, 1.7, e), veer = e > 1.7 ? Math.exp(-(e - 1.7) * 3.2) * Math.sin((e - 1.7) * 13) : 0;
+      doek.visible = e > .5; doek.position.y = (1 - dicht) * 3.2; doek.rotation.y = (1 - dicht) * 1.4; pot.scale.set(1 + veer * .07, 1 - veer * .1, 1 + veer * .07); feest.zet(e - 1.75);
       camera.position.set(Math.sin(t * .11) * .35, 2.9 + Math.sin(t * .17) * .08, dv); camera.lookAt(kijk.set(0, 2.75, 0));
       const y = lerp(.06, 2.2, p), Y = pot.position.y + y; honingU.vul.value = y; honingU.golf.value = klaar || p === 0 ? 0 : 1; pot.vlak.position.y = y; const r = rBij(y) - .058; pot.vlak.scale.set(r, 1, r);
-      const top = 3.95; pot.straal.visible = p > 0 && !klaar; pot.straal.position.set(0, top, 0); pot.straal.scale.set(1, top - Y, 1);
-      korf.rotation.z = Math.sin(t * .8) * .022;
-      bijen.forEach((b, i) => { baan(b, t, i, o); b.g.position.copy(o); const dx = o.x - b.vorig.x; if (Math.abs(dx) > 1e-4) { b.r = lerp(b.r ?? 0, dx > 0 ? 0 : Math.PI, .12); } b.vorig.copy(o); b.g.rotation.set(0, b.r || 0, Math.sin(t * 3 + b.v) * .12); b.w.forEach(w => { w.rotation.x = w.s * (.5 + .55 * Math.sin(t * 46 + b.v)); }); });
+      const top = 3.95; pot.straal.visible = p > 0 && e < .35; pot.straal.position.set(0, top, 0); pot.straal.scale.set(1, top - Y, 1);
+      korf.rotation.z = Math.sin(t * .8) * .022; korf.position.y = 5.08 + smooth(.2, 1, e) * .12;
+      bijen.forEach((b, i) => { baan(b, t, i, o); if (e > 1.6) o.lerp(kring(i / bijen.length, t, kp), smooth(1.6, 4.2, e)); b.g.position.copy(o); const dx = o.x - b.vorig.x; if (Math.abs(dx) > 1e-4) { b.r = lerp(b.r ?? 0, dx > 0 ? 0 : Math.PI, .12); } b.vorig.copy(o); b.g.rotation.set(0, b.r || 0, Math.sin(t * 3 + b.v) * .12); b.w.forEach(w => { w.rotation.x = w.s * (.5 + .55 * Math.sin(t * 46 + b.v)); }); });
       vlinders.forEach(g => { const a = t * .23 + g.i * 2.1; g.position.set(Math.sin(a) * 3.6 - 1.2 + g.i * .8, 1.5 + Math.sin(t * .9 + g.i * 2) * .4 + g.i * .2, 3.2 + Math.cos(a * 1.3) * 1.4); g.rotation.set(.5, -a, 0); g.v.forEach(v => { v.rotation.z = v.q * (.35 + .75 * Math.sin(t * 9 + g.i)); }); });
       schapen.forEach((g, i) => { const e = smooth(.1, .5, Math.sin(t * .33 + i * 1.9)); g.kop.position.y = lerp(.68, .24, e); g.kop.position.x = lerp(.46, .5, e); g.kop.rotation.z = -e * .7 + Math.sin(t * 5 + i) * .04 * e; });
     },

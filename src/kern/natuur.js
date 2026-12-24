@@ -1,6 +1,6 @@
 // Bouwstenen voor geschilderde landschappen: licht, lucht, gras en bladerbomen.
 import * as THREE from 'three';
-import { V, C, RUIS, rng, lerp, clamp } from './hulp.js';
+import { V, C, RUIS, rng, lerp, clamp, toestel } from './hulp.js';
 
 // Alle materialen van één wereld delen deze lichtinstelling.
 export const maakLicht = o => ({
@@ -24,7 +24,7 @@ const DIEP = `
 `;
 
 // Tekent de meegegeven voorwerpen vanuit de zon. Het landschap staat stil, dus dat hoeft maar af en toe.
-export function bakSchaduw(r, scene, L, werpers, { midden = V(0, 0, -8), straal = 24, maat = 4096 } = {}) {
+export function bakSchaduw(r, scene, L, werpers, { midden = V(0, 0, -8), straal = 24, maat = Math.min(innerWidth, innerHeight) < 700 ? 2048 : 4096 } = {}) {
   const t = L.sk.value ? L.doel : new THREE.WebGLRenderTarget(maat, maat, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const c = new THREE.OrthographicCamera(-straal, straal, straal, -straal, 1, 140), oud = new Map(), zicht = [], kleur = r.getClearColor(new THREE.Color()), a = r.getClearAlpha();
   c.position.copy(midden).addScaledVector(L.zon.value, 70); c.lookAt(midden); c.updateMatrixWorld();
@@ -103,7 +103,7 @@ export function veldU({ g1 = '#5f9a3a', g2 = '#8fbe4c', g3 = '#d3cf69', vlekken 
   return { g1: { value: C(g1) }, g2: { value: C(g2) }, g3: { value: C(g3) }, vlekken: { value: l }, nv: { value: vlekken.length } };
 }
 
-export function grond(L, veld, h, { x0 = -90, x1 = 90, z0 = -150, z1 = 16, nx = 150, nz = 150, pad = '0.' } = {}) {
+export function grond(L, veld, h, { x0 = -90, x1 = 90, z0 = -150, z1 = 16, nx = 150, nz = 150, pad = '0.', akker = [-34, -52], extra = '' } = {}) {
   const P = [], I = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const u = i / nx * 2 - 1, x = lerp(x0, x1, (Math.sign(u) * Math.pow(Math.abs(u), 1.6) + 1) / 2), z = lerp(z1, z0, Math.pow(j / nz, 1.7));
@@ -120,10 +120,11 @@ export function grond(L, veld, h, { x0 = -90, x1 = 90, z0 = -150, z1 = 16, nx = 
       void main(){vec3 n=normalize(vN);float d=smoothstep(.1,.95,dot(n,zon))*ws(vP.xz)*mix(1.,schaduw(vP.xz),.55)*zonvrij(vP,.0016,.0016,h21(gl_FragCoord.xy));
       vec3 k=veld(vP.xz);
       // verre akkers en hagen
-      float vv=smoothstep(-34.,-52.,vP.z);if(vv>0.){vec2 q=vP.xz*vec2(.085,.06);q+=.35*(vec2(n2(q*1.3),n2(q*1.3+7.))-.5);vec2 id=floor(q),f=fract(q);float t=h21(id);vec3 a=t<.3?vec3(.86,.72,.27):t<.55?vec3(.33,.55,.2):t<.8?vec3(.52,.68,.26):vec3(.74,.76,.38);a*=.9+.14*sin((t>.5?f.x:f.y)*60.);vec2 e=min(f,1.-f);float haag=smoothstep(.07,.03,min(e.x,e.y));a=mix(a,vec3(.12,.27,.11),haag*.85);k=mix(k,a*.8,vv);}float streep=n2(vP.xz*vec2(3.,11.))*.5+n2(vP.xz*vec2(9.,30.))*.5;k*=mix(.8,1.12,streep);
+      float vv=smoothstep(${akker[0].toFixed(1)},${akker[1].toFixed(1)},vP.z);if(vv>0.){vec2 q=vP.xz*vec2(.085,.06);q+=.35*(vec2(n2(q*1.3),n2(q*1.3+7.))-.5);vec2 id=floor(q),f=fract(q);float t=h21(id);vec3 a=t<.3?vec3(.86,.72,.27):t<.55?vec3(.33,.55,.2):t<.8?vec3(.52,.68,.26):vec3(.74,.76,.38);a*=.9+.14*sin((t>.5?f.x:f.y)*60.);vec2 e=min(f,1.-f);float haag=smoothstep(.07,.03,min(e.x,e.y));a=mix(a,vec3(.12,.27,.11),haag*.85);k=mix(k,a*.8,vv);}float streep=n2(vP.xz*vec2(3.,11.))*.5+n2(vP.xz*vec2(9.,30.))*.5;k*=mix(.8,1.12,streep);
       float pd=pad(vP.xz);// aarden pad met platte keien
       if(pd>0.){vec2 q=vP.xz*vec2(2.3,1.9),b=floor(q);float d1=9.,d2=9.;float t=0.;for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 o=b+vec2(i,j);vec2 m=o+.5+.36*(vec2(h21(o),h21(o+9.))-.5)*2.-q;float l=length(m);if(l<d1){d2=d1;d1=l;t=h21(o+4.);}else d2=min(d2,l);}
         float kei=smoothstep(.06,.17,d2-d1)*step(.22,t);vec3 aa=vec3(.62,.44,.26)*(.8+.35*n2(vP.xz*9.)),ks=mix(vec3(.72,.66,.56),vec3(.86,.78,.64),t)*(.86+.2*n2(vP.xz*14.));k=mix(k,mix(aa,ks,kei),pd);}
+      ${extra}
       vec3 c=k*(hemelK*.44+zonK*d*1.1);gl_FragColor=vec4(mist(c,vD),1.);}`,
   }));
 }
@@ -154,6 +155,7 @@ export function gras(L, veld, h, ok, { n = 60000, R = rng(5), hoog = .34, plek }
     fragmentShader: `${LICHT}varying vec3 vK;varying float vD;${MIST}void main(){gl_FragColor=vec4(mist(vK,vD),1.);}`,
   }));
   q.frustumCulled = false;
+  q.onBeforeRender = () => { g.instanceCount = toestel.traag ? m * .45 | 0 : m; };
   return q;
 }
 
@@ -164,9 +166,18 @@ const bladT = () => {
   const t = new THREE.CanvasTexture(c); t.generateMipmaps = true; return t;
 };
 
+// Bolle pluk met een licht gekartelde rand, voor wolken.
+const plukT = () => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'); x.fillStyle = '#fff';
+  x.beginPath(); x.arc(64, 64, 40, 0, 7); x.fill();
+  for (let i = 0; i < 9; i++) { x.beginPath(); x.arc(64 + Math.cos(i * .698) * 36, 64 + Math.sin(i * .698) * 36, 16 + (i % 3) * 4, 0, 7); x.fill(); }
+  return new THREE.CanvasTexture(c);
+};
+
 // Bladerkruinen: elke kruin is een tros bollen van kleine bladplukjes die altijd naar de kijker draaien.
 // bomen: [{x,y,z,s, donker, licht, trossen:[[x,y,z,r]], dicht}]
-export function kruinen(L, bomen, R = rng(3)) {
+export function kruinen(L, bomen, R = rng(3), { wolk = false } = {}) {
   const A = [], N = [], K = [], c = new THREE.Color();
   for (const b of bomen) {
     const lo = C(b.donker), hi = C(b.licht);
@@ -183,15 +194,15 @@ export function kruinen(L, bomen, R = rng(3)) {
   const g = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1)); g.instanceCount = A.length / 4;
   g.setAttribute('plek', new THREE.InstancedBufferAttribute(new Float32Array(A), 4)); g.setAttribute('nn', new THREE.InstancedBufferAttribute(new Float32Array(N), 3)); g.setAttribute('kk', new THREE.InstancedBufferAttribute(new Float32Array(K), 3));
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { ...L, blad: { value: bladT() } }, alphaToCoverage: true,
-    vertexShader: `${LICHT}attribute vec4 plek;attribute vec3 nn,kk;varying vec2 u;varying vec3 vN,vK,vP;varying float vD;${RUIS}
-      void main(){u=uv;vN=nn;vK=kk;vec3 w=plek.xyz;float f=n2(w.xz*.4+vec2(-uT*.6,w.y*.6));w.x+=(f-.4)*.16*wind*min(plek.w*3.,1.);w.y+=sin(uT*1.7+w.x*3.+w.z)*.016*wind;vP=w;
-      float a=h21(plek.xz)*6.28+sin(uT*1.3+w.x*2.)*.1*wind;vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy*plek.w;
+    side: THREE.DoubleSide, uniforms: { ...L, blad: { value: wolk ? plukT() : bladT() }, schuif: { value: V(0, 0, 0) } }, alphaToCoverage: true,
+    vertexShader: `${LICHT}uniform vec3 schuif;attribute vec4 plek;attribute vec3 nn,kk;varying vec2 u;varying vec3 vN,vK,vP;varying float vD;${RUIS}
+      void main(){u=uv;vN=nn;vK=kk;vec3 w=plek.xyz+schuif;float f=n2(w.xz*.4+vec2(-uT*.6,w.y*.6));w.x+=(f-.4)*.16*wind*min(plek.w*3.,1.);w.y+=sin(uT*1.7+w.x*3.+w.z)*.016*wind;vP=w;
+      float a=h21(plek.xz)*6.28+sin(uT*1.3+plek.x*2.)*.1*wind;vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy*plek.w;
       vec4 m=viewMatrix*vec4(w,1.);m.xy+=q;vD=-m.z;gl_Position=projectionMatrix*m;}`,
     fragmentShader: `${LICHT}uniform sampler2D blad;varying vec2 u;varying vec3 vN,vK,vP;varying float vD;${RUIS}${MIST}${WOLKSCHADUW}${SK}
       void main(){float a=texture2D(blad,u).a;if(a<.45)discard;${DIEP}vec3 n=normalize(vN);float d=dot(n,zon)*.5+.5;
-      d=(smoothstep(.3,.62,d)*.5+smoothstep(.62,.95,d)*.5)*ws(vP.xz);d*=mix(.3,1.,zonvrij(vP+n*.12+zon*.16,.003,.0022,h21(gl_FragCoord.xy)));
-      vec3 om=mix(grondK*.7,hemelK,n.y*.5+.5);vec3 c=vK*(om*.5+zonK*d*1.25);
+      d=(smoothstep(.3,.62,d)*.5+smoothstep(.62,.95,d)*.5)*ws(vP.xz);${wolk ? 'd=smoothstep(.18,.8,dot(n,zon)*.5+.5);' : ''}d*=mix(.3,1.,zonvrij(vP+n*.12+zon*.16,.003,.0022,h21(gl_FragCoord.xy)));
+      vec3 om=mix(${wolk ? 'mix(hemelK,mistK,.5)' : 'grondK*.7'},hemelK,n.y*.5+.5);vec3 c=vK*(om*${wolk ? '.72' : '.5'}+zonK*d*1.25);
       vec3 v=normalize(cameraPosition-vP);c+=vK*zonK*pow(max(dot(-v,zon),0.),2.)*.4;
       gl_FragColor=vec4(mist(c,vD),smoothstep(.45,.6,a));}`,
   }));
@@ -205,4 +216,9 @@ export function trossen(R, breed = 1) {
   for (let i = 0; i < 6; i++) { const a = i * 1.047 + R() * .5; l.push([Math.cos(a) * .72 * breed, 1.55 + R() * .55, Math.sin(a) * .6 * breed, (.48 + R() * .2) * breed]); }
   l.push([.2 * breed, 2.75, 0, .52 * breed]);
   return l;
+}
+
+// Een den als stapel steeds kleinere bollen.
+export function dennentros(R, slank = 1) {
+  return Array.from({ length: 7 }, (_, i) => { const f = i / 6; return [(R() - .5) * .08, .75 + f * 2.75, (R() - .5) * .08, lerp(.82, .16, f ** .85) * slank]; });
 }

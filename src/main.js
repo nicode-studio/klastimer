@@ -68,7 +68,7 @@ function sluit(behalve) {
 }
 for (const [b, p] of panelen) $(b).onclick = () => {
   const open = $(p).hidden;
-  sluit(p); $(p).hidden = !open; $(b).setAttribute('aria-expanded', open);
+  sluit(p); $(p).hidden = !open; $(b).setAttribute('aria-expanded', open); beweeg();
   if (open) $(p).querySelector('[aria-pressed=true],button')?.focus({ preventScroll: true });
 };
 addEventListener('pointerdown', e => { if (!e.target.closest('.paneel,#bWereld,#bTijd')) sluit(); });
@@ -91,7 +91,7 @@ function klok() {
 
 function toon() {
   const s = timer.state, loopt = s === 'running' || s === 'paused';
-  $('gKlaar').hidden = s !== 'idle'; $('gLoopt').hidden = !loopt || zeker; $('gZeker').hidden = !loopt || !zeker; $('gGedaan').hidden = s !== 'done';
+  $('gKlaar').hidden = s !== 'idle'; $('bWereld').hidden = loopt && zeker; document.body.classList.toggle('bezig', s !== 'idle'); $('gLoopt').hidden = !loopt || zeker; $('gZeker').hidden = !loopt || !zeker; $('gGedaan').hidden = s !== 'done';
   $('bPauze').innerHTML = s === 'paused' ? VERDER : PAUZE;
   $('bTijd').querySelector('b').textContent = timer.minutes;
   $('schuif').value = timer.minutes; $('schuif').style.setProperty('--v', `${(timer.minutes - 1) / 59 * 100}%`); $('schuif').setAttribute('aria-valuetext', `${timer.minutes} minuten`);
@@ -142,7 +142,7 @@ let rustklok;
 function beweeg() {
   document.body.classList.remove('rust');
   clearTimeout(rustklok);
-  if (timer.state !== 'running' || zeker) return;
+  if (timer.state !== 'running' || zeker || panelen.some(([, p]) => !$(p).hidden)) return;
   rustklok = setTimeout(() => {
     if (matchMedia('(hover:hover)').matches && document.querySelector('.ui:hover')) return beweeg(); // muis rust op een knop
     if (document.activeElement?.matches(':focus-visible')) return; // wie met het toetsenbord werkt, houdt zijn knoppen
@@ -160,7 +160,7 @@ addEventListener('keydown', e => {
     return;
   }
   const knop = { g: 'bGeluid', s: 'bSec', f: 'bVol', w: 'bWereld' }[e.key.toLowerCase()];
-  if (knop && !(knop === 'bWereld' && timer.state !== 'idle')) $(knop).click();
+  if (knop && !$(knop).hidden) $(knop).click();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && timer.state === 'running') houdWakker(true); });
 addEventListener('resize', () => podium.maat());
@@ -179,7 +179,17 @@ function beeld(dt) {
   const doel = timer.state === 'idle' ? 0 : timer.progress;
   vloeiend = Math.abs(doel - vloeiend) < .002 || rustig ? doel : vloeiend + (doel - vloeiend) * Math.min(1, dt * 2.4);
   wereld.zet(vloeiend, T, timer.state === 'done' && vloeiend > .995, dt);
-  podium.teken();
+  podium.teken(); etiket();
+}
+
+// Een wereld kan een naam en weetje tonen bij iets in beeld, zoals een planeet.
+let etiketNaam;
+function etiket() {
+  const e = wereld.etiket?.(), el = $('etiket');
+  if (!e) { el.style.opacity = 0; return; }
+  if (e.naam !== etiketNaam) { etiketNaam = e.naam; el.children[0].textContent = e.naam; el.children[1].textContent = e.weetje; }
+  const b = el.offsetWidth / 2 + 16, x = Math.min(innerWidth - b, Math.max(b, e.x * innerWidth)), y = Math.min(innerHeight - 150, e.y * innerHeight);
+  el.style.opacity = e.o; el.style.transform = `translate(${x}px,${y}px) translateX(-50%)`;
 }
 function lus(nu) {
   requestAnimationFrame(lus);

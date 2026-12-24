@@ -25,6 +25,11 @@ svg.vol{fill:currentColor}
 #status{font-size:clamp(18px,1.9vw,34px);font-weight:650;margin:.6em 0 0 .1em;width:max-content;padding:.36em .9em;border-radius:2em;text-shadow:none;background:rgb(16 38 56/.42);-webkit-backdrop-filter:blur(14px) saturate(1.6);backdrop-filter:blur(14px) saturate(1.6);box-shadow:inset 0 1px 1px rgb(255 255 255/.45),inset 0 0 0 1px rgb(255 255 255/.16)}
 #status:empty{visibility:hidden}
 
+
+/* Naam en weetje bij wat er voorbijkomt */
+#etiket{position:fixed;left:0;top:0;opacity:0;text-align:center;pointer-events:none;text-shadow:0 1px 10px rgb(20 14 70/.75),0 0 3px rgb(20 14 70/.5);will-change:transform}
+#etiket b{display:block;font-size:clamp(19px,1.9vw,32px);font-weight:700;letter-spacing:-.01em}#etiket span{display:block;font-size:clamp(15px,1.15vw,20px);font-weight:600}
+
 .ui{transition:transform .55s var(--zacht),opacity .4s}
 #hulp{top:max(18px,env(safe-area-inset-top));right:18px;border-radius:26px;padding:4px;display:flex;gap:2px}
 .rond{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;transition:background .2s,transform .35s var(--veer)}
@@ -33,10 +38,10 @@ button:active{transform:scale(.95)}
 #hulp [aria-pressed=false]{opacity:.62}
 #bGeluid[aria-pressed=true] .uit,#bGeluid[aria-pressed=false] .aan{display:none}
 
-#balk{left:50%;bottom:max(22px,calc(env(safe-area-inset-bottom) + 10px));transform:translateX(-50%);border-radius:34px;padding:7px;max-width:calc(100vw - 20px)}
+#balk{left:50%;bottom:max(22px,calc(env(safe-area-inset-bottom) + 10px));transform:translateX(-50%);border-radius:34px;padding:7px;max-width:calc(100vw - 20px);display:flex;align-items:center;gap:4px}
 .groep{display:flex;align-items:center;gap:4px;white-space:nowrap;animation:op .5s var(--veer)}
 @keyframes op{from{opacity:0;transform:scale(.94)}}
-.groep i{width:1px;height:28px;background:rgb(255 255 255/.32);margin:0 5px}
+#balk>i{width:1px;height:28px;background:rgb(255 255 255/.32);margin:0 5px}
 .wereld{display:flex;align-items:center;gap:11px;height:54px;padding:0 12px 0 5px;border-radius:27px;font-weight:650;transition:background .2s}
 .wereld img{width:44px;height:44px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1.5px rgb(255 255 255/.7)}
 .pijl{width:18px;height:18px;opacity:.8;transition:transform .35s var(--zacht)}[aria-expanded=true] .pijl{transform:rotate(180deg)}
@@ -80,7 +85,7 @@ body.gedaan #status{font-size:clamp(26px,3.3vw,58px);font-weight:700;letter-spac
   #tijd{font-size:clamp(84px,27vw,210px)}#status{margin-inline:auto}
 }
 @media (max-width:640px){
-  .wereld span,.wereld .pijl,.groep i{display:none}.wereld{padding:0 5px}
+  .wereld span,.wereld .pijl,#balk>i{display:none}.wereld{padding:0 5px}
   .duur{min-width:76px;padding:0 4px}.rond{width:44px}.groep{gap:1px}.hoofd{padding:0 24px}
   .paneel{width:calc(100vw - 20px)}
   #kaarten{grid-template-columns:1fr;gap:8px}.kaart{aspect-ratio:auto;height:clamp(96px,15.5vh,136px)}.kaart img{object-position:50% 40%}

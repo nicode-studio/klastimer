@@ -1,172 +1,238 @@
-// 3e graad. Filmische ruimtereis: een raket vliegt van de aarde langs alle planeten tot bij Neptunus.
+// 3e graad. Geïllustreerde ruimtereis: een raket vliegt van Neptunus langs alle planeten naar huis en landt op aarde.
 import * as THREE from 'three';
-import { V, C, RUIS, rng, clamp, lerp, smooth } from '../kern/hulp.js';
+import { V, C, RUIS, rng, clamp, lerp, smooth, noise, fbm, verf, voegSamen } from '../kern/hulp.js';
+import { bakSchaduw, gras, grond, kruinen, lucht, maakLicht, tekening, trossen, dennentros, veldU } from '../kern/natuur.js';
+import { bloem, bol, cil, huisje, schaap } from '../kern/decor.js';
+import { confetti } from '../kern/feest.js';
 
-// d = afstand op de route, x/y = ligging naast de route, r = straal
+// d = afstand op de route, x/y = ligging naast de route, r = straal, k = van donker naar licht
 const PLANETEN = [
-  { naam: 'Aarde', d: 72, x: -34, y: -21, r: 27, soort: 0, k: ['#0b2a55', '#1f6aa8', '#4d7a45', '#b59c6a'], lucht: '#4f9dff', kantel: .4 },
-  { naam: 'de maan', d: 175, x: 21, y: 9, r: 6, soort: 1, k: ['#55565c', '#8d8c8e', '#c6c2bb', '#e4e0d8'], lucht: '#000000', kantel: 0 },
-  { naam: 'Mars', d: 300, x: -30, y: 8, r: 15, soort: 1, k: ['#5a2415', '#a8492a', '#d97f4c', '#f0b483'], lucht: '#ff9a66', kantel: .4 },
-  { naam: 'Jupiter', d: 560, x: 60, y: 15, r: 44, soort: 2, k: ['#7a4a33', '#c98f63', '#ecd7b4', '#a85f3f'], lucht: '#ffcf9a', kantel: .12, banden: 15, vlek: 1 },
-  { naam: 'Saturnus', d: 760, x: -58, y: 17, r: 27, soort: 2, k: ['#a8854f', '#d8bb82', '#f3e2b8', '#c79f68'], lucht: '#ffe3ad', kantel: .45, banden: 12, ring: 1 },
-  { naam: 'Uranus', d: 905, x: 38, y: 2, r: 15, soort: 2, k: ['#5fa9b5', '#8fd3d8', '#c4f0ec', '#79bfc8'], lucht: '#b8fff6', kantel: 1.5, banden: 4 },
-  { naam: 'Neptunus', d: 1105, x: 40, y: 17, r: 33, soort: 2, k: ['#10296b', '#2459b8', '#4f97ea', '#173c8c'], lucht: '#7fc0ff', kantel: .5, banden: 8 },
+  { naam: 'Neptunus', weetje: 'De verste planeet van de zon', d: 78, x: -27, y: 3, r: 17, soort: 2, k: ['#2446b8', '#3f78e6', '#7db8ff', '#1f3796'], lucht: '#7fb4ff', kantel: .45, banden: 7, vlek: 2 },
+  { naam: 'Uranus', weetje: 'Draait op zijn zij rond de zon', d: 225, x: 30, y: 10, r: 14, soort: 2, k: ['#58bcc4', '#86dcd8', '#c6f5ea', '#6bcbd0'], lucht: '#a8fff0', kantel: 1.45, banden: 5, ring: 2 },
+  { naam: 'Saturnus', weetje: 'De ringen zijn van ijs en steen', d: 395, x: -46, y: 11, r: 21, soort: 2, k: ['#dc9a4c', '#f3c572', '#ffe7ac', '#e8ab63'], lucht: '#ffdf9a', kantel: .4, banden: 9, ring: 1 },
+  { naam: 'Jupiter', weetje: 'De grootste planeet', d: 600, x: 56, y: 12, r: 37, soort: 2, k: ['#b8603f', '#ea9f68', '#ffe6c2', '#cf7550'], lucht: '#ffc79a', kantel: .14, banden: 12, vlek: 1 },
+  { naam: 'Mars', weetje: 'Rood door roest', d: 815, x: -33, y: 7, r: 14, soort: 1, k: ['#c04a35', '#e8764a', '#ffa56c', '#ffd2a3'], lucht: '#ff9f70', kantel: .4, kap: 1 },
+  { naam: 'de maan', weetje: 'Draait rond de aarde', d: 935, x: 27, y: 9, r: 9, soort: 1, k: ['#8f8db4', '#b9b7d2', '#dcdae8', '#f7f4f4'], lucht: '#b9b8ff', kantel: 0 },
+  { naam: 'Aarde', weetje: 'Bijna thuis', d: 1105, x: -12, y: 7, r: 30, soort: 0, k: ['#1b6fc0', '#37b4d8', '#58b04c', '#f0d78e'], lucht: '#8fdcff', kantel: .4 },
 ];
-const REIS = 985;
+const REIS = 1000;
+const kleur = k => { const c = C(k); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; };
 
 export default function maak(r) {
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(46, 1, .2, 3000), R = rng(52);
-  const U = { uT: { value: 0 }, zon: { value: V(.5, .42, .76).normalize() } };
-  const voeg = (g, m, x = 0, y = 0, z = 0, ouder = scene) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); ouder.add(o); return o; };
+  const ruimte = new THREE.Scene(), camera = new THREE.PerspectiveCamera(46, 1, .2, 1600), R = rng(52);
+  // Licht dat de raket in de ruimte krijgt; bij de landing neemt het daglicht over.
+  const RL = { zon: V(.42, .72, .55).normalize(), zonK: C('#ffeccb'), hemelK: C('#a9a4f5'), grondK: C('#c78fd0') };
+  const L = maakLicht({ zon: RL.zon, zonK: '#ffeccb', hemelK: '#a9a4f5', grondK: '#c78fd0', mistD: 0 });
+  const T = tekening(L, { rand: .55, wolk: 0 }), TG = tekening(L, { rand: .6, glans: .35, wolk: 0 });
+  const voeg = (g, m, x = 0, y = 0, z = 0, ouder = ruimte) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); ouder.add(o); return o; };
 
-  // --- nevel: één keer berekend en als hemeldoos bewaard, zodat ook een gsm hem vlot toont ---
-  const doos = new THREE.WebGLCubeRenderTarget(Math.min(2048, innerWidth * (devicePixelRatio || 1) > 1000 ? 2048 : 1024), { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  // --- geschilderde nevel: één keer berekend en als hemeldoos bewaard, zodat ook een gsm hem vlot toont ---
+  const doos = new THREE.WebGLCubeRenderTarget(innerWidth * (devicePixelRatio || 1) > 1000 ? 2048 : 1024, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   {
     const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
       vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec3 d;${RUIS}float rand(vec3 p){float a=.5,s=0.;for(int i=0;i<6;i++){float n=1.-abs(n3(p)*2.-1.);s+=a*n*n;p=p*2.1+3.7;a*=.5;}return s;}
-      float fijn(vec3 p){float a=.5,s=0.;for(int i=0;i<8;i++){s+=a*n3(p);p=p*2.07+vec3(7.1,3.3,1.7);a*=.52;}return s;}
-      void main(){vec3 n=normalize(d);n.x=-n.x;vec3 q=n*1.7+vec3(3.,1.,7.);vec3 w=vec3(fijn(q+1.3),fijn(q+7.7),fijn(q+4.1))-.5;
-        float as=n.y*.86-n.x*.42-.16+w.x*.34;float band=exp(-as*as*9.),kern=exp(-as*as*46.);
-        float gas=fijn(q*2.2+w*2.4),stof=rand(q*2.4+w*1.8+11.),draad=rand(q*4.6+w*2.6+2.);
-        vec3 c=vec3(.0035,.006,.016)+vec3(.006,.012,.03)*gas;
-        c+=band*(1.-kern*.8)*vec3(.012,.036,.105)*smoothstep(.3,.75,gas)*1.1;
-        c+=band*vec3(.02,.17,.21)*pow(smoothstep(.42,.78,w.y+.5),1.6)*(.2+draad)*.62;
-        c+=band*vec3(.34,.05,.075)*pow(smoothstep(.46,.8,w.z+.5),1.5)*(.15+draad*1.1)*.5;
-        c+=kern*vec3(.62,.34,.16)*pow(smoothstep(.36,.76,gas),2.)*(.35+.9*draad)*.4;
-        c*=1.-.86*smoothstep(.42,.74,stof)*smoothstep(.1,.7,band);
-        vec3 sp=n*230.;float f=h31(floor(sp));c+=vec3(.75,.85,1.)*step(1.-.012*(band+.12),f)*smoothstep(.5,.1,length(fract(sp)-.5))*.55*(.3+band);
-        gl_FragColor=vec4(c,1.);}` }));
-    s.add(m); const cc = new THREE.CubeCamera(.1, 50, doos); cc.update(r, s); m.geometry.dispose(); m.material.dispose();
+      fragmentShader: `varying vec3 d;${RUIS}
+      float hs(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
+      float g3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*f*(f*(f*6.-15.)+10.);vec2 e=vec2(0.,1.);i+=40.;return mix(mix(mix(hs(i),hs(i+e.yxx),f.x),mix(hs(i+e.xyx),hs(i+e.yyx),f.x),f.y),mix(mix(hs(i+e.xxy),hs(i+e.yxy),f.x),mix(hs(i+e.xyy),hs(i+e.yyy),f.x),f.y),f.z);}
+      const mat3 M=mat3(0.,.8,.6,-.8,.36,-.48,-.6,-.48,.64);
+      float pluk(vec3 p){float a=.5,s=0.;for(int i=0;i<6;i++){s+=a*abs(g3(p)*2.-1.);p=M*p*2.05+vec3(3.1,7.3,1.9);a*=.5;}return 1.-s;}
+      void main(){vec3 n=normalize(d);n.x=-n.x;float as=n.y*.9-n.x*.36-.1;
+        vec3 c=mix(${kleur('#15154a')},${kleur('#2a2272')},smoothstep(-.7,.5,n.y+.3*fbm3(n*2.)));
+        // wolkenbanken van achter naar voor, elk met een lichte kop en een donkere voet
+        for(int i=0;i<5;i++){float f=float(i);vec3 q=M*n*(1.7+f*.42)+vec3(f*5.3,f*2.1,f*3.7);q+=.35*vec3(g3(q*1.3),g3(q*1.3+5.),g3(q*1.3+9.));
+          float h=pluk(q)*.62+g3(q*.8+9.)*.5;float g=pluk(q+vec3(.05,.13,.04))*.62+g3(q*.8+9.+vec3(.04,.1,.03))*.5;
+          float band=exp(-pow(as+.26-f*.13,2.)*(5.+f*2.));float v=h+band*.5-1.04-f*.012;float al=smoothstep(0.,.05,v)*(.42+.4*band);
+          vec3 a=i==0?${kleur('#33298a')}:i==1?${kleur('#5a2f9e')}:i==2?${kleur('#8d3d9f')}:i==3?${kleur('#3a48b4')}:${kleur('#a94aa8')};
+          vec3 b=i==0?${kleur('#4d44b8')}:i==1?${kleur('#8c4cc4')}:i==2?${kleur('#d766a8')}:i==3?${kleur('#5c86dc')}:${kleur('#f58cc0')};
+          float li=clamp(.35+(h-g)*2.6+v*1.1,0.,1.);c=mix(c,mix(a,b,smoothstep(.1,.85,li)),al*.72);}
+        c*=.62+.12*n3(n*40.);gl_FragColor=vec4(c,1.);}` }));
+    s.add(m); new THREE.CubeCamera(.1, 50, doos).update(r, s); m.geometry.dispose(); m.material.dispose();
   }
-  scene.background = doos.texture; scene.backgroundRotation.set(0, 0, 0);
+  ruimte.background = doos.texture;
 
-  // --- sterren ---
+  // --- sterren: ronde stippen en getekende vierpuntsterren ---
   {
-    const n = 11000, P = [], K = [], c = new THREE.Color();
-    for (let i = 0; i < n; i++) { const u = R() * 2 - 1, a = R() * 6.283, q = Math.sqrt(1 - u * u); const bx = Math.cos(a) * q, as = u * .86 - bx * .42 - .16; if (R() > .28 + Math.exp(-as * as * 9)) continue; P.push(bx, u, Math.sin(a) * q); c.set(['#cfe0ff', '#ffffff', '#ffe3c2', '#a9c6ff'][R() * 4 | 0]); const h = Math.pow(R(), 11); K.push(c.r, c.g, c.b, .06 + R() * .16 + h); }
+    const P = [], K = [], c = new THREE.Color();
+    for (let i = 0; i < 2600; i++) { const u = R() * 2 - 1, a = R() * 6.283, q = Math.sqrt(1 - u * u), h = Math.pow(R(), 7); P.push(Math.cos(a) * q, u, Math.sin(a) * q); c.set(['#dfe4ff', '#ffffff', '#ffe9b0', '#ffc6de'][R() * 4 | 0]); K.push(c.r, c.g, c.b, h); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('k', new THREE.Float32BufferAttribute(K, 4));
-    const o = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { ...U, px: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: 'attribute vec4 k;varying vec4 c;uniform float uT,px;void main(){c=k;c.a*=.8+.2*sin(uT*(1.+k.a*2.)+position.x*90.);vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.);gl_Position=p.xyww;gl_PointSize=(1.7+k.a*7.)*px;}',
-      fragmentShader: 'varying vec4 c;void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float s=smoothstep(.5,0.,d);s=s*s*s;s+=smoothstep(.5,.0,abs(p.x)+abs(p.y)*14.)*.6*step(.7,c.a)+smoothstep(.5,.0,abs(p.y)+abs(p.x)*14.)*.6*step(.7,c.a);gl_FragColor=vec4(c.rgb*1.5,s*min(.25+c.a*2.6,1.));}' }));
+    const o = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { uT: L.uT, px: { value: 1 } }, transparent: true, depthWrite: false,
+      vertexShader: 'attribute vec4 k;varying vec4 c;uniform float uT,px;void main(){c=k;float f=.86+.14*sin(uT*(.7+k.a)+position.x*90.);vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.);gl_Position=p.xyww;gl_PointSize=(k.a>.42?9.+k.a*17.*f:2.4+k.a*8.)*px;}',
+      fragmentShader: 'varying vec4 c;void main(){vec2 p=abs(gl_PointCoord-.5)*2.;float a=c.a>.42?smoothstep(1.,.86,pow(p.x,.55)+pow(p.y,.55)):smoothstep(1.,.5,length(p))*(.55+c.a);gl_FragColor=vec4(c.rgb*1.1,a);}' }));
     o.onBeforeRender = () => { o.material.uniforms.px.value = r.getPixelRatio() * Math.max(.8, innerHeight / 900); };
-    o.frustumCulled = false; scene.add(o);
+    o.frustumCulled = false; ruimte.add(o);
   }
 
-  // --- planeten ---
+  // --- planeten: geschilderde bollen met zachte schaduw en gekleurde rand ---
   const bolG = new THREE.SphereGeometry(1, 128, 80), planeten = PLANETEN.map((p, i) => {
-    const g = new THREE.Group(); g.scale.setScalar(p.r); scene.add(g);
+    const g = new THREE.Group(); ruimte.add(g);
     // Elke planeet krijgt licht vanaf de routekant, zodat je bij het passeren de verlichte zijde ziet.
-    const u = { ...U, zon: { value: V(p.x > 0 ? -.5 : .5, .42, .72).normalize() }, k0: { value: C(p.k[0]) }, k1: { value: C(p.k[1]) }, k2: { value: C(p.k[2]) }, k3: { value: C(p.k[3]) }, lk: { value: C(p.lucht) }, draai: { value: 0 }, kantel: { value: p.kantel }, zaad: { value: i * 5.3 }, banden: { value: p.banden || 0 }, vlek: { value: p.vlek || 0 }, ring: { value: p.ring || 0 } };
-    const DRAAI = 'vec3 dr(vec3 p){float c=cos(kantel),s=sin(kantel);p.xy=mat2(c,-s,s,c)*p.xy;c=cos(draai);s=sin(draai);p.xz=mat2(c,-s,s,c)*p.xz;return p;}';
+    const u = { uT: L.uT, zon: { value: V(p.x > 0 ? -.5 : .55, .5, .68).normalize() }, k0: { value: C(p.k[0]) }, k1: { value: C(p.k[1]) }, k2: { value: C(p.k[2]) }, k3: { value: C(p.k[3]) }, lk: { value: C(p.lucht) }, draai: { value: 0 }, kantel: { value: p.kantel }, zaad: { value: i * 5.3 }, banden: { value: p.banden || 0 }, vlek: { value: p.vlek || 0 }, kap: { value: p.kap || 0 }, ring: { value: p.ring === 1 ? 1 : 0 } };
     const S = [
-      // aarde: zeeën, continenten, wolken en stadslichten aan de nachtkant
-      `float h=fbm7(q*1.55+3.1+.5*fbm3(q*3.+2.));float land=smoothstep(.578,.585,h);float zee=1.-land;float dr=fbm7(q*4.+9.),br=abs(q.y);
-       vec3 water=mix(vec3(.006,.03,.10),vec3(.02,.17,.27),smoothstep(.45,.584,h));vec3 g=mix(vec3(.035,.085,.022),vec3(.29,.19,.085),smoothstep(.47,.68,dr+.28*smoothstep(.5,.2,abs(br-.38))-.1));g=mix(g,vec3(.30,.25,.19),smoothstep(.64,.74,h));vec3 c=mix(water,g,land);
-       c=mix(c,vec3(.86,.92,.97),smoothstep(.78,.84,br+.16*(dr-.5)));
-       vec3 wq=q*vec3(2.1,3.2,2.1)+vec3(uT*.004,0.,uT*.002);vec3 wv=vec3(fbm3(wq),fbm3(wq+5.),fbm3(wq+9.))-.5;float w=fbm7(wq+wv*2.6);float wl=smoothstep(.47,.68,w)*(.55+.45*smoothstep(.3,.6,fbm3(q*1.4+7.)));float schw=smoothstep(.47,.68,fbm3(wq+wv*2.6+zon*.05));
-       float d=licht(n);vec3 l=c*d*1.5*(1.-.45*schw*(1.-wl));l+=vec3(1.,.85,.62)*pow(max(dot(n,normalize(zon+v)),0.),38.)*zee*(1.-wl)*.28;l=mix(l,vec3(1.,.985,.96)*(d*1.18*(.72+.4*w)+.003),wl*.95);
-       l+=vec3(1.,.55,.2)*land*(1.-wl)*smoothstep(.1,-.1,dot(n,zon))*pow(smoothstep(.55,.95,n3(q*34.)*.5+.6*n3(q*9.)),2.)*1.6;`,
-      // rots: hoogtereliëf met kraters
-      `vec3 e=vec3(.012,0.,0.);float h=hoogte(q);vec3 gr=vec3(hoogte(q+e.xyy)-h,hoogte(q+e.yxy)-h,hoogte(q+e.yyx)-h)/.012;vec3 b=normalize(n-.17*(gr-n*dot(gr,n)));float d=licht(b)*smoothstep(-.12,.2,dot(n,zon));
-       float a=fbm3(q*1.5+zaad);vec3 c=mix(mix(k0,k1,smoothstep(.3,.55,a)),mix(k2,k3,smoothstep(.55,.75,h)),smoothstep(.38,.66,h*.6+a*.45));vec3 l=c*d*1.45;`,
-      // gasreus: gekrulde wolkenbanden
-      `float y=q.y;vec3 z=vec3(q.x*1.6,y*7.,q.z*1.6);float w=fbm3(z+zaad+vec3(uT*.01,0.,0.))-.5;float w2=fbm3(vec3(q.x*4.,y*22.,q.z*4.)+w*3.+zaad)-.5;float b=y*banden+w*1.5+w2*.55;
-       float s1=.5+.5*sin(b),s2=.5+.5*sin(b*2.7+1.3+w*3.);vec3 c=mix(mix(k0,k1,smoothstep(0.,.5,s1)),k2,smoothstep(.45,1.,s1));c=mix(c,k3,s2*.35);c*=.9+.35*w2;
-       if(vlek>.5){vec2 o=vec2(atan(q.z,q.x)-1.9,y+.32)*vec2(1.,2.1);float t=length(o);c=mix(c,vec3(.72,.24,.12),smoothstep(.3,.2,t+w2*.08));c=mix(c,k2,smoothstep(.05,.0,abs(t-.31))*.6);}
-       float d=licht(n);vec3 l=c*d*1.3;`][p.soort];
+      // aarde: ronde continenten met een zandrand en bolle wolken
+      `float h=fbm3(q*1.35+vec3(3.4,1.2,7.7))+.05*n3(q*9.);float land=smoothstep(.505,.515,h),strand=smoothstep(.485,.492,h);
+       c=mix(k0,k1,smoothstep(.36,.49,h));c=mix(c,k3,strand);c=mix(c,mix(k2,${kleur('#a8cf58')},smoothstep(.35,.65,n3(q*4.+3.))),land);c=mix(c,${kleur('#3f9247')},smoothstep(.6,.62,h+.06*n3(q*14.)));
+       c=mix(c,${kleur('#fbfdff')},smoothstep(.83,.845,abs(q.y)+.12*(n3(q*5.)-.5)));
+       vec3 wq=q*vec3(2.1,3.3,2.1)+vec3(uT*.006,0.,0.);float w=1.-fbm3(wq+.5*abs(n3(wq*2.)-.5));float ws=1.-fbm3(wq+zon*.13+.5*abs(n3(wq*2.)-.5));
+       c*=1.-.35*smoothstep(.62,.68,ws);float wl=smoothstep(.62,.64,w);c=mix(c,mix(${kleur('#b9d8f5')},vec3(1.02),smoothstep(.62,.72,w)),wl);`,
+      // rots: ronde kraters met een lichte rand
+      `float a=fbm3(q*1.7+zaad);c=mix(k0,k1,smoothstep(.3,.5,a));c=mix(c,k2,smoothstep(.5,.62,a+.08*n3(q*9.)));vec3 kr=krater(q*2.1+zaad)+krater(q*4.3+zaad+7.)*.7;
+       c=mix(c,k0*.86,clamp(kr.x,0.,1.)*.62);c=mix(c,k3,clamp(kr.y,0.,1.)*.75);if(kap>.5)c=mix(c,${kleur('#fff6ee')},smoothstep(.87,.885,q.y+.07*n3(q*7.)));`,
+      // gasreus: golvende banden met krullen
+      `float y=q.y;float w=fbm3(vec3(q.x*1.5,y*5.,q.z*1.5)+zaad+vec3(uT*.008,0.,0.))-.5;float w2=n3(vec3(q.x*5.,y*20.,q.z*5.)+w*5.+zaad)-.5;float b=y*banden+w*1.7+w2*.3;
+       float s1=.5+.5*sin(b),s2=.5+.5*sin(b*2.3+1.3+w*2.);c=mix(k0,k1,smoothstep(.18,.34,s1));c=mix(c,k2,smoothstep(.62,.76,s1));c=mix(c,k3,smoothstep(.78,.86,s2)*.5);
+       if(vlek>.5){vec2 o=vec2(atan(q.z,q.x)-1.75,y+.3)*vec2(1.,2.1);float t=length(o)+w2*.03;vec3 vk=vlek>1.5?k3*.8:${kleur('#d2432f')};c=mix(c,k2,smoothstep(.4,.36,t));c=mix(c,vk,smoothstep(.32,.29,t));c=mix(c,mix(vk,k1,.45),smoothstep(.03,.0,abs(t-.17+.03*sin(atan(o.y,o.x)*2.)))*.8);}
+       if(vlek>1.5)c=mix(c,vec3(1.),smoothstep(.68,.8,n3(vec3(q.x*1.8,y*21.+w*4.,q.z*1.8)+zaad)*.8+w2*.3+.1)*.6);`][p.soort];
     voeg(bolG, new THREE.ShaderMaterial({ uniforms: u,
       vertexShader: 'varying vec3 n,w;void main(){n=normalize(position);vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
-      fragmentShader: `varying vec3 n,w;uniform vec3 zon,k0,k1,k2,k3,lk;uniform float uT,draai,kantel,zaad,banden,vlek,ring;${RUIS}${DRAAI}
-        float fbm7(vec3 p){float a=.5,s=0.;for(int i=0;i<8;i++){s+=a*n3(p);p=p*2.03+vec3(7.1,3.3,1.7);a*=.5;}return s;}
-        float licht(vec3 n){float d=dot(n,zon);return smoothstep(-.06,.95,d)*1.05;}
-        float krater(vec3 p){vec3 i=floor(p),f=fract(p);float s=0.;for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){vec3 o=vec3(a,b,c);vec3 z=i+o;float h=h31(z);if(h<.45)continue;vec3 m=o+vec3(h31(z+3.),h31(z+7.),h31(z+11.))*.7+.15-f;float d=length(m)/(.2+.28*h31(z+5.));s+=smoothstep(1.,.0,abs(d-.85)*3.)*.3-smoothstep(.85,.25,d)*.42;}return s;}
-        float hoogte(vec3 q){return fbm3(q*3.2+zaad)+krater(q*3.+zaad)*.16+krater(q*7.+zaad)*.07;}
-        void main(){vec3 N=normalize(n),v=normalize(cameraPosition-w),q=dr(N);vec3 n=N;${S}
-        float f=pow(1.-max(dot(n,v),0.),3.2);l+=lk*f*smoothstep(-.25,.7,dot(n,zon))*.95;l+=vec3(.012,.018,.04)*k1;gl_FragColor=vec4(l,1.);}` }), 0, 0, 0, g);
-    if (p.lucht !== '#000000') { // dunne dampkring buiten de rand
-      const h = voeg(bolG, new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
-        vertexShader: 'varying vec3 n,w;void main(){n=normalize(position);vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
-        fragmentShader: 'varying vec3 n,w;uniform vec3 zon,lk;void main(){vec3 v=normalize(cameraPosition-w);float f=max(-dot(normalize(n),v),0.);float a=pow(smoothstep(0.,.42,f),2.6);gl_FragColor=vec4(lk*a*smoothstep(-.35,.6,dot(normalize(n),zon))*.8,1.);}' }), 0, 0, 0, g); h.scale.setScalar(1.075);
-    }
+      fragmentShader: `varying vec3 n,w;uniform vec3 zon,k0,k1,k2,k3,lk;uniform float uT,draai,kantel,zaad,banden,vlek,kap,ring;${RUIS}
+        vec3 dr(vec3 p){float c=cos(kantel),s=sin(kantel);p.xy=mat2(c,-s,s,c)*p.xy;c=cos(draai);s=sin(draai);p.xz=mat2(c,-s,s,c)*p.xz;return p;}
+        // x = bodem, y = verlichte rand
+        vec3 krater(vec3 p){vec3 i=floor(p),f=fract(p),u=vec3(0.);for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){vec3 o=vec3(a,b,c),z=i+o;if(h31(z)<.5)continue;vec3 m=o+vec3(h31(z+3.),h31(z+7.),h31(z+11.))*.6+.2-f;float R=.2+.24*h31(z+5.),d=length(m)/R;u.x+=smoothstep(1.,.9,d)*(.65+.35*smoothstep(.3,.9,length(m+vec3(.0,R*.35,0.))/R));u.y+=smoothstep(.16,.08,abs(d-1.04))*smoothstep(-.3,.6,dot(normalize(m),vec3(0.,.8,.2)));}return u;}
+        void main(){vec3 N=normalize(n),v=normalize(cameraPosition-w),q=dr(N),c=vec3(0.);${S}
+        float verfje=n3(q*vec3(14.,26.,14.))*.5+n3(q*vec3(34.,60.,34.))*.5;c*=.9+.2*verfje;
+        float s=dot(N,zon)+(verfje-.5)*.09,d=smoothstep(-.12,.3,s)*.72+smoothstep(.3,.85,s)*.28;
+        if(ring>.5){float t=-dot(N,normalize(vec3(.24,.93,.28)));d*=1.-.35*smoothstep(.07,.03,abs(t-.13));}
+        vec3 l=c*mix(${kleur('#4a3c9c')}*1.05,vec3(1.08,1.04,.98),d);
+        float f=pow(1.-max(dot(N,v),0.),2.6);l=mix(l,lk*1.05,f*(.22+.6*d));l+=vec3(1.)*pow(max(dot(N,normalize(zon+v)),0.),26.)*.1;gl_FragColor=vec4(l,1.);}` }), 0, 0, 0, g);
+    // zachte gloed rond de rand
+    voeg(bolG, new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec3 n,w;void main(){n=normalize(position);vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
+      fragmentShader: 'varying vec3 n,w;uniform vec3 zon,lk;void main(){vec3 v=normalize(cameraPosition-w);float f=max(-dot(normalize(n),v),0.);gl_FragColor=vec4(lk*pow(smoothstep(0.,.5,f),2.)*(.08+.24*smoothstep(-.4,.7,dot(normalize(n),zon))),1.);}' }), 0, 0, 0, g).scale.setScalar(1.13);
     if (p.ring) {
-      const q = voeg(new THREE.RingGeometry(1.28, 2.45, 200, 1), new THREE.ShaderMaterial({ uniforms: u, side: THREE.DoubleSide, transparent: true, depthWrite: false,
-        vertexShader: 'varying vec3 o,w;varying float r;uniform vec3 zon;varying float sch;void main(){r=length(position.xy);vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;vec3 c=modelMatrix[3].xyz;o=(p.xyz-c)/length(modelMatrix[0].xyz);gl_Position=projectionMatrix*viewMatrix*p;}',
-        fragmentShader: `varying vec3 o,w;varying float r;uniform vec3 zon;${RUIS}void main(){float a=.35+.65*n2(vec2(r*26.,1.));a*=.55+.45*n2(vec2(r*90.,4.));a*=smoothstep(1.28,1.42,r)*smoothstep(2.45,2.38,r);a*=1.-.93*smoothstep(.035,.02,abs(r-2.03));a*=mix(.55,1.,smoothstep(1.45,1.62,r));
-          float t=dot(o,zon);float sch=length(o-zon*t);float s=t<0.?smoothstep(.96,1.04,sch):1.;vec3 c=mix(vec3(.78,.62,.42),vec3(1.,.92,.76),n2(vec2(r*13.,8.)));gl_FragColor=vec4(c*(.04+1.05*s),a*.95);}` }), 0, 0, 0, g); q.rotation.set(-1.28, .24, 0); q.renderOrder = 2;
+      const smal = p.ring === 2, q = voeg(new THREE.RingGeometry(smal ? 1.5 : 1.3, smal ? 1.72 : 2.35, 200, 1), new THREE.ShaderMaterial({ uniforms: u, side: THREE.DoubleSide, transparent: true, depthWrite: false,
+        vertexShader: 'varying vec3 o;varying float r;void main(){r=length(position.xy);vec4 p=modelMatrix*vec4(position,1.);o=(p.xyz-modelMatrix[3].xyz)/length(modelMatrix[0].xyz);gl_Position=projectionMatrix*viewMatrix*p;}',
+        fragmentShader: `varying vec3 o;varying float r;uniform vec3 zon;${RUIS}void main(){float t=dot(o,zon),sch=length(o-zon*t),s=t<0.?smoothstep(.97,1.03,sch):1.;float a=1.;vec3 c;
+          ${smal ? `c=${kleur('#d8fff6')};a=.55*smoothstep(1.5,1.52,r)*smoothstep(1.72,1.7,r)*(1.-.8*smoothstep(.02,.01,abs(r-1.63)));` : `float b=n2(vec2(r*11.,2.)),b2=n2(vec2(r*31.,5.));c=mix(${kleur('#d98f5a')},${kleur('#ffe9b8')},smoothstep(.3,.7,b));c=mix(c,${kleur('#f0a8a0')},smoothstep(.6,.72,b2)*.6);
+          a=smoothstep(1.3,1.33,r)*smoothstep(2.35,2.33,r)*(1.-.92*smoothstep(.035,.025,abs(r-1.98)))*(r<1.5?.6:.96);`}c*=mix(${kleur('#5a4aa8')},vec3(1.05),s);gl_FragColor=vec4(c,a);}` }), 0, 0, 0, g);
+      q.rotation.set(...(smal ? [-.25, .82, .2] : [-1.27, .22, 0])); q.renderOrder = 2;
     }
     return { ...p, g, u };
   });
 
-  // --- planetoïdengordel ---
-  const N = 260, rots = new THREE.IcosahedronGeometry(1, 3); { const q = rots.attributes.position; for (let i = 0; i < q.count; i++) { const v = V(q.getX(i), q.getY(i), q.getZ(i)); const f = .72 + .28 * Math.sin(v.x * 3.1 + 1) * Math.cos(v.y * 2.7) + .16 * Math.sin(v.z * 6 + v.x * 4) + .08 * Math.sin(v.y * 13 + v.x * 9); q.setXYZ(i, v.x * f * 1.25, v.y * f * .85, v.z * f); } rots.computeVertexNormals(); }
-  const gordel = new THREE.InstancedMesh(rots, new THREE.MeshStandardMaterial({ color: '#8a7768', roughness: 1, flatShading: true }), N), gd = Array.from({ length: N }, () => { const a = R() * 6.283, q = 7 + Math.pow(R(), .8) * 80; return { x: Math.cos(a) * q, y: Math.sin(a) * q * .5, d: 345 + R() * 150, s: .3 + Math.pow(R(), 5) * 4.4, a: R() * 6, b: R() * 6, w: R() * .5 }; });
-  gordel.frustumCulled = false; scene.add(gordel);
-
-  // --- raket ---
-  const zonlicht = new THREE.DirectionalLight('#fff1dc', 4.2); zonlicht.position.copy(U.zon.value).multiplyScalar(10);
-  scene.add(zonlicht, new THREE.HemisphereLight('#7fa6e0', '#182238', .5));
-  { const e = new THREE.Scene(), b = (x, y, z, w, h, k, i) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: C(k).multiplyScalar(i), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); e.add(m); }; e.background = C('#0a1026'); b(9, 5, 4, 5, 9, '#fff2de', 7); b(-8, 2, 3, 2, 12, '#7fb4ff', 1.5); b(0, 9, -2, 12, 2, '#d6e4ff', 1.8); b(0, -8, 0, 14, 8, '#1c2c4c', .5); const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(e, .02).texture; pm.dispose(); }
-  const raket = new THREE.Group(), romp = new THREE.Group(); raket.add(romp); scene.add(raket); romp.rotation.x = -Math.PI / 2; // neus naar -z
-  const huid = (() => { // huidplaten: kleur, naden, klinknagels, opschrift en hitteschild
-    const W = 2048, H = 2048, a = document.createElement('canvas'), n = document.createElement('canvas'); a.width = n.width = W; a.height = n.height = H; const c = a.getContext('2d'), q = n.getContext('2d'), z = rng(12);
-    c.fillStyle = '#eceae4'; c.fillRect(0, 0, W, H); q.fillStyle = '#999'; q.fillRect(0, 0, W, H);
-    for (let y = 0; y < H; y += 128) for (let i = 0; i < 12; i++) { const x = (i + (y / 128 % 2) * .5) * W / 12, g = 226 + z() * 18 | 0; c.fillStyle = `rgb(${g + 3},${g + 1},${g - 4})`; c.fillRect(x, y, W / 12, 128); c.strokeStyle = 'rgba(70,74,84,.42)'; c.lineWidth = 2.5; c.strokeRect(x, y, W / 12, 128); q.fillStyle = `rgb(${120 + z() * 60 | 0},${120 + z() * 60 | 0},0)`; q.fillRect(x, y, W / 12, 128); c.fillStyle = 'rgba(80,84,92,.4)'; for (let k = 10; k < W / 12; k += 20) c.fillRect(x + k, y + 8, 3, 3); }
-    for (let i = 0; i < 90; i++) { const x = z() * W, y = H * (.55 + z() * .45), g = c.createLinearGradient(0, y, 0, y + 260); g.addColorStop(0, 'rgba(60,52,46,0)'); g.addColorStop(1, 'rgba(60,52,46,.16)'); c.fillStyle = g; c.fillRect(x, y, 4 + z() * 26, 260); }
-    // zwarte tegels over één flank
-    const s = 32; for (let y = 200; y < H; y += s) for (let x = W * .52; x < W * .86; x += s * .92) { const g = 20 + z() * 13 | 0; c.fillStyle = `rgb(${g},${g + 2},${g + 6})`; c.fillRect(x + 1.5, y + 1.5, s * .92 - 3, s - 3); c.fillStyle = 'rgba(6,8,12,.9)'; c.fillRect(x - 1, y - 1, s * .92 + 1, 2.5); }
-    c.fillStyle = '#f0551f'; c.fillRect(0, 1290, W, 74); c.fillStyle = '#17202e'; c.fillRect(0, 1376, W, 20); c.fillRect(0, 300, W, 26);
-    for (const x of [W * .12, W * .4]) { c.save(); c.translate(x, 850); c.rotate(-Math.PI / 2); c.fillStyle = '#17202e'; c.font = '800 150px "Figtree Variable",Arial,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('KLAS 1', 0, 0); c.restore(); }
-    const k = new THREE.CanvasTexture(a), ru = new THREE.CanvasTexture(n); k.colorSpace = THREE.SRGBColorSpace; k.anisotropy = 8; return new THREE.MeshPhysicalMaterial({ map: k, roughnessMap: ru, roughness: .75, metalness: .08, clearcoat: .35, clearcoatRoughness: .35 });
+  // --- planetoïdengordel: ronde, geschilderde keien ---
+  const N = 170, kei = (() => {
+    const g = new THREE.SphereGeometry(1, 40, 28), q = g.attributes.position, z = [[.5, .6, .62, .42], [-.7, .1, .7, .34], [.1, -.65, .75, .3], [.75, -.1, -.65, .4], [-.4, .75, -.5, .36], [-.6, -.5, -.6, .3]].map(([x, y, w, s]) => [V(x, y, w).normalize(), s]), K = [], c = new THREE.Color(), v = V();
+    for (let i = 0; i < q.count; i++) { v.fromBufferAttribute(q, i); let f = 1 + .13 * Math.sin(v.x * 2.4 + 1) * Math.cos(v.y * 2.1) + .08 * Math.sin(v.z * 3.4 + v.x * 2), diep = 0, zoom = 0; for (const [m, s] of z) { const d = v.distanceTo(m) / s; diep = Math.max(diep, smooth(1, .7, d)); zoom = Math.max(zoom, smooth(.22, .05, Math.abs(d - 1.06))); } f += zoom * .035 - diep * .11; c.set('#b78fa8').lerp(C('#7d5f94'), diep * .8).lerp(C('#f0c9c0'), zoom * .75); K.push(c.r, c.g, c.b); q.setXYZ(i, v.x * f * 1.25, v.y * f * .88, v.z * f); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); g.computeVertexNormals(); return g;
   })();
-  const donker = new THREE.MeshStandardMaterial({ color: '#171c26', roughness: .45, metalness: .75 }), oranje = new THREE.MeshPhysicalMaterial({ color: '#ee4f1c', roughness: .42, clearcoat: .5 }), wit = new THREE.MeshPhysicalMaterial({ color: '#e6e3dc', roughness: .45, clearcoat: .3 }), staal = new THREE.MeshStandardMaterial({ color: '#8d949f', roughness: .3, metalness: 1, side: THREE.DoubleSide }), ruit = new THREE.MeshPhysicalMaterial({ color: '#060b12', roughness: .05, metalness: .5, clearcoat: 1, emissive: '#ffb45a', emissiveIntensity: .3 });
-  const RR = .5, prof = [[.47, -2.25], [.5, -2.1], [RR, 1.35], [.492, 1.7], [.46, 2.1], [.4, 2.48], [.31, 2.83], [.2, 3.1], [.1, 3.25], [.001, 3.31]];
-  { const p = []; for (let i = 0; i < prof.length - 1; i++) for (let k = 0; k < 6; k++) p.push(new THREE.Vector2(lerp(prof[i][0], prof[i + 1][0], k / 6), lerp(prof[i][1], prof[i + 1][1], k / 6))); p.push(new THREE.Vector2(.001, 3.31)); const g = new THREE.LatheGeometry(p, 96), uv = g.attributes.uv, q = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, (q.getY(i) + 2.25) / 5.56); voeg(g, huid, 0, 0, 0, romp); }
-  for (const y of [-2.12, -.6, 1.36]) voeg(new THREE.TorusGeometry(.502, .014, 8, 96).rotateX(Math.PI / 2), donker, 0, y, 0, romp);
-  // cockpitramen en patrijspoorten
-  for (const a of [2.45, 2.85, 3.25]) { const g = new THREE.Group(); g.rotation.y = a + .55; romp.add(g); const w = voeg(new THREE.SphereGeometry(.12, 24, 16).scale(.95, 1.25, .35), ruit, 0, 2.28, .425, g); w.rotation.x = -.2; }
-  for (let i = 0; i < 4; i++) { const g = new THREE.Group(); g.rotation.y = 3.4; romp.add(g); voeg(new THREE.TorusGeometry(.068, .014, 8, 28), staal, 0, 1.1 - i * .36, .5, g); voeg(new THREE.SphereGeometry(.06, 18, 12).scale(1, 1, .35), ruit, 0, 1.1 - i * .36, .492, g); }
-  // vinnen: staartvlakken en kleine neusvleugels
-  const vlak = (pts, d) => { const s = new THREE.Shape(pts.map(q => new THREE.Vector2(...q))); return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: .018, bevelThickness: d * .7, bevelSegments: 3 }).translate(0, 0, -d / 2); };
-  const staart = vlak([[0, .95], [.18, .72], [.78, -.38], [.8, -.72], [.62, -.74], [0, -.42]], .035), rand = vlak([[.18, .74], [.215, .74], [.815, -.38], [.835, -.74], [.8, -.74], [.78, -.38]], .045), neus = vlak([[0, .38], [.1, .3], [.36, -.12], [.36, -.26], [0, -.16]], .028);
-  for (let i = 0; i < 4; i++) { const g = new THREE.Group(); g.rotation.y = i * Math.PI / 2 + .62; romp.add(g); voeg(staart, i % 2 ? wit : donker, .47, -1.55, 0, g); voeg(rand, oranje, .47, -1.55, 0, g); if (i % 2) voeg(neus, donker, .44, 1.95, 0, g); }
-  // motorcompartiment met zeven straalpijpen
-  voeg(new THREE.CylinderGeometry(.47, .44, .12, 64), donker, 0, -2.3, 0, romp);
-  const mond = new THREE.LatheGeometry([[.05, .1], [.055, 0], [.085, -.08], [.118, -.19], [.135, -.3]].map(q => new THREE.Vector2(...q)), 32), heet = new THREE.MeshBasicMaterial({ color: C('#ffb066').multiplyScalar(2.2) });
-  const plek = [[0, 0], ...Array.from({ length: 6 }, (_, i) => [Math.cos(i * 1.047) * .29, Math.sin(i * 1.047) * .29])]; for (const [x, z] of plek) { voeg(mond, staal, x, -2.36, z, romp); voeg(new THREE.CircleGeometry(.09, 20).rotateX(Math.PI / 2), heet, x, -2.5, z, romp); }
-  // straal: heldere kern met schokruiten, warme mantel die uitwaaiert
-  const vlamU = { ...U, kr: { value: 1 } }, vlam = kern => new THREE.ShaderMaterial({ uniforms: vlamU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    vertexShader: 'varying vec2 u;varying vec3 n,w;uniform float uT,kr;void main(){u=uv;vec3 p=position;p.y*=kr*(1.+.04*sin(uT*37.));n=normalize(mat3(modelMatrix)*normal);vec4 q=modelMatrix*vec4(p,1.);w=q.xyz;gl_Position=projectionMatrix*viewMatrix*q;}',
-    fragmentShader: `varying vec2 u;varying vec3 n,w;uniform float uT,kr;${RUIS}void main(){float y=1.-u.y;vec3 v=normalize(cameraPosition-w);float k=pow(abs(dot(normalize(n),v)),${kern ? '1.3' : '2.2'});float r=n2(vec2(u.x*12.,y*9.-uT*10.))*.6+n2(vec2(u.x*26.,y*22.-uT*19.))*.4;
-      ${kern ? 'float schok=.65+.6*pow(.5+.5*cos(y*30.),3.)*(1.-y);float a=k*pow(1.-y,1.4)*schok;vec3 c=mix(vec3(3.2,2.7,2.1),vec3(2.4,1.1,.35),smoothstep(0.,.7,y));' : 'float a=k*smoothstep(0.,.04,y)*pow(1.-y,1.7)*(.4+.85*r);vec3 c=mix(vec3(1.9,.85,.28),vec3(.85,.16,.10),smoothstep(0.,.5,y));c=mix(c,vec3(.16,.08,.3),smoothstep(.45,1.,y));'}gl_FragColor=vec4(c*a*min(kr*1.5,1.),1.);}` });
-  const mantel = vlam(false), kern = vlam(true); voeg(new THREE.CylinderGeometry(.4, .72, 5.6, 48, 30, true).translate(0, -2.8, 0), mantel, 0, -2.6, 0, romp); voeg(new THREE.CylinderGeometry(.34, .34, 3.4, 40, 24, true).translate(0, -1.7, 0), mantel, 0, -2.6, 0, romp);
-  for (const [x, z] of plek) voeg(new THREE.CylinderGeometry(.115, .03, 2.1, 20, 20, true).translate(0, -1.05, 0), kern, x, -2.62, z, romp);
-  const vuurlicht = new THREE.PointLight('#ff9a4a', 5, 5, 1.8); vuurlicht.position.set(0, -2.9, 0); romp.add(vuurlicht);
-  const gt = document.createElement('canvas'); gt.width = gt.height = 128; { const c = gt.getContext('2d'), q = c.createRadialGradient(64, 64, 0, 64, 64, 64); q.addColorStop(0, '#fff'); q.addColorStop(.25, 'rgba(255,255,255,.35)'); q.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = q; c.fillRect(0, 0, 128, 128); }
-  const gloedT = new THREE.CanvasTexture(gt), gloed = new THREE.Sprite(new THREE.SpriteMaterial({ map: gloedT, color: '#ff9a55', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); gloed.position.set(0, 0, 3.6); raket.add(gloed);
+  const gordel = new THREE.InstancedMesh(kei, T, N), gd = Array.from({ length: N }, (_, i) => { const a = R() * 6.283, q = 9 + Math.pow(R(), .8) * 62; gordel.setColorAt(i, C(['#ffffff', '#ffe3cf', '#d9d0ff'][i % 3])); return { x: Math.cos(a) * q, y: Math.sin(a) * q * .5, d: 655 + R() * 130, s: .5 + Math.pow(R(), 3) * 3.4, a: R() * 6, b: R() * 6, w: R() * .5 }; });
+  gordel.frustumCulled = false; ruimte.add(gordel);
 
-  // --- ruimtestof: lichtstrepen die de snelheid voelbaar maken ---
-  const SN = 260, stof = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1)); stof.instanceCount = SN; { const a = new Float32Array(SN * 4); for (let i = 0; i < SN; i++) { const h = R() * 6.283, q = 4.5 + Math.pow(R(), .7) * 34; a.set([Math.cos(h) * q, Math.sin(h) * q, R() * 160, R()], i * 4); } stof.setAttribute('a', new THREE.InstancedBufferAttribute(a, 4)); }
-  const stofU = { ...U, sn: { value: 1 }, weg: { value: 0 } }, strepen = voeg(stof, new THREE.ShaderMaterial({ uniforms: stofU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    vertexShader: 'attribute vec4 a;varying vec2 u;varying float o;uniform float weg,sn;void main(){u=uv;float z=mod(a.z+weg,160.)-145.;vec3 c=vec3(a.xy,z);vec3 zij=normalize(cross(vec3(0.,0.,1.),c-cameraPosition));vec3 p=c+zij*position.x*.045+vec3(0.,0.,position.y*(.3+3.4*sn));o=smoothstep(-145.,-90.,z)*smoothstep(12.,2.,z)*(.25+.75*a.w);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
-    fragmentShader: 'varying vec2 u;varying float o;void main(){float a=smoothstep(.5,.0,abs(u.x-.5))*smoothstep(0.,.5,u.y)*smoothstep(1.,.85,u.y);gl_FragColor=vec4(vec3(.62,.8,1.)*a*o*.85,1.);}' })); strepen.frustumCulled = false;
+  // --- raket: bol en vrolijk, met de vinnen als poten (voet op y = 0) ---
+  const raket = new THREE.Group(), romp = new THREE.Group(); raket.add(romp); ruimte.add(raket);
+  const RAAM = -.62; // richting van het grote raam rond de romp
+  {
+    const prof = new THREE.SplineCurve([[.44, .62], [.64, .86], [.83, 1.45], [.9, 2.15], [.85, 2.85], [.68, 3.5], [.42, 4.05], [.17, 4.42], [.001, 4.55]].map(q => new THREE.Vector2(...q))), straal = y => { let a = 0, b = 1; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; prof.getPoint(m).y < y ? a = m : b = m; } return prof.getPoint(a).x; };
+    const pts = prof.getPoints(150); pts[pts.length - 1].x = .0005;
+    voeg(verf(new THREE.LatheGeometry(pts, 96), (c, x, y) => c.set(y > 3.42 ? '#ff5f52' : y > 3.3 ? '#ffc94f' : y < 1.02 ? '#3aa7b8' : y < 1.12 ? '#ffc94f' : '#fff3df')), TG, 0, 0, 0, romp);
+    const l = [], v = (g, k) => l.push(verf(g, k));
+    v(new THREE.TorusGeometry(straal(3.36), .035, 10, 72).rotateX(Math.PI / 2).translate(0, 3.36, 0), '#f0a93a'); v(new THREE.TorusGeometry(straal(1.07), .035, 10, 72).rotateX(Math.PI / 2).translate(0, 1.07, 0), '#f0a93a');
+    v(bol(.075, 18, 14).translate(0, 4.6, 0), '#ffc94f');
+    v(cil(.36, .5, .34, 40).translate(0, .46, 0), (c, x, y) => c.set(y > .5 ? '#5b5f8c' : '#474a75')); v(new THREE.TorusGeometry(.5, .05, 10, 48).rotateX(Math.PI / 2).translate(0, .3, 0), '#7a7fb0');
+    // vier afgeronde vinnen
+    const s = new THREE.Shape(); s.moveTo(0, 1.15); s.bezierCurveTo(.42, 1.0, .82, .55, .8, -.62); s.quadraticCurveTo(.78, -.82, .6, -.74); s.bezierCurveTo(.5, -.3, .3, -.12, -.12, -.08); s.closePath();
+    for (let i = 0; i < 4; i++) { const g = new THREE.ExtrudeGeometry(s, { depth: .1, bevelEnabled: true, bevelSize: .06, bevelThickness: .06, bevelSegments: 6, curveSegments: 24 }); g.translate(.62, .82, -.05).rotateY(RAAM - Math.PI / 4 + i * Math.PI / 2); v(g, (c, x, y) => c.set(y < .32 ? '#e0463f' : '#ff5f52')); }
+    // ramen: groot rond raam met ruimtereiziger, kleinere erboven en opzij
+    const raam = (a, y, q) => { const o = straal(y), g = new THREE.Group(); g.position.set(Math.sin(a) * (o - .02), y, Math.cos(a) * (o - .02)); g.rotation.set(0, a, 0); g.updateMatrix(); const zet = (geo, k) => v(geo.applyMatrix4(g.matrix), k); zet(new THREE.TorusGeometry(q, q * .2, 14, 44), '#ffc94f'); for (let i = 0; i < 8; i++) zet(bol(q * .07, 8, 6).translate(Math.cos(i * .785) * q, Math.sin(i * .785) * q, q * .2), '#d9912c'); zet(new THREE.CircleGeometry(q, 40).translate(0, 0, .012), (c, x, y2) => c.set('#1f5f8f').lerp(C('#6fd0e8'), smooth(y - q, y + q, y2))); return zet; };
+    const zet = raam(RAAM, 2.32, .36);
+    zet(bol(.2, 28, 20).scale(1, 1, .55).translate(0, -.05, .06), '#f7cfa8'); zet(new THREE.SphereGeometry(.215, 28, 14, 0, 6.3, 0, 1.45).scale(1, 1, .6).rotateX(-.25).translate(0, -.02, .05), '#7a4a2c');
+    for (const q of [-1, 1]) { zet(bol(.024, 10, 8).translate(q * .07, -.04, .168), '#33272e'); zet(bol(.03, 10, 8).scale(1, .7, .4).translate(q * .115, -.105, .148), '#ff9d8f'); } zet(new THREE.TorusGeometry(.045, .011, 6, 16, Math.PI).rotateZ(Math.PI).translate(0, -.09, .168), '#a3473e'); zet(cil(.23, .27, .14, 24).scale(1, 1, .5).translate(0, -.29, .04), '#ff8a4a');
+    raam(RAAM + Math.PI, 2.32, .3); raam(RAAM + 1.55, 2.5, .2); raam(RAAM - 1.55, 2.5, .2);
+    voeg(voegSamen(l), TG, 0, 0, 0, romp);
+    voeg(new THREE.CircleGeometry(.36, 40).scale(.94, .94, 1), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;void main(){float d=length(u);float a=smoothstep(.12,.05,abs(length(u-vec2(.12,-.12))-.86))*smoothstep(.1,.5,-u.x+u.y*.6)*.75;a+=smoothstep(.7,1.,d)*.18;gl_FragColor=vec4(1.,1.,1.,a);}' }), Math.sin(RAAM) * (straal(2.32) + .13), 2.32, Math.cos(RAAM) * (straal(2.32) + .13), romp).rotation.y = RAAM;
+  }
+  // getekende vlam in drie lagen, van koraal naar roomwit
+  const vlamU = { uT: L.uT, kr: { value: .4 } }, vlammen = [['#ff6a4a', .5, 2.5, .86], ['#ffb13d', .37, 1.85, .95], ['#fff2c0', .23, 1.15, 1]].map(([k, b, h, a], i) => {
+    const pr = Array.from({ length: 40 }, (_, j) => { const f = j / 39; return new THREE.Vector2(Math.max(.0005, b * Math.pow(Math.sin(Math.PI * Math.min(1, f * .8 + .2)), .8) * (1 - f * .25)), -f * h); }), o = voeg(new THREE.LatheGeometry(pr, 40), new THREE.ShaderMaterial({ uniforms: { ...vlamU, k: { value: C(k).multiplyScalar(1.12) }, a: { value: a } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'uniform float uT,kr;varying float y;void main(){vec3 p=position;y=uv.y;float g=max(0.,-p.y);p.x+=sin(g*3.4-uT*13.)*.07*g;p.z+=cos(g*3.-uT*11.)*.07*g;p.xz*=1.+.09*sin(g*7.-uT*21.);p.y*=kr*(1.+.07*sin(uT*17.));gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'uniform vec3 k;uniform float a;varying float y;void main(){gl_FragColor=vec4(k,a);}' }), 0, .34, 0, romp); o.renderOrder = 4 + i; return o;
+  });
 
-  // --- af en toe een vallende ster ---
-  const komeet = voeg(new THREE.PlaneGeometry(1, 1).translate(-.5, 0, 0), new THREE.ShaderMaterial({ uniforms: { o: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float o;void main(){float d=abs(u.y-.5)*2.;float a=pow(u.x,3.)*smoothstep(u.x*.9+.1,0.,d);a+=smoothstep(.06,0.,length((u-vec2(.985,.5))*vec2(6.,.5)))*2.;gl_FragColor=vec4(vec3(.7,.88,1.4)*a*o,1.);}' })); komeet.scale.set(90, 2.2, 1);
+  // --- rookpluimpjes: in de ruimte een staart van sterrenstof, bij de landing een stofwolk ---
+  const PN = 46, pluim = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 4), tekening(L, { kleur: '#ffffff', rand: .5, wolk: 0 }), PN), pd = Array.from({ length: PN }, (_, i) => ({ a: R() * 6.283, q: R(), s: .5 + R() * .7, i })); for (let i = 0; i < PN; i++) pluim.setColorAt(i, C(['#ffd9e8', '#d9ccff', '#ffe9cf'][i % 3])); pluim.frustumCulled = false; ruimte.add(pluim);
 
-  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), eu = new THREE.Euler(), p3 = V(), s3 = V(), kijk = V(); let dv = 9, weg = 0, kr = .35, staand = 0;
+  // --- strepen sterrenstof die de snelheid voelbaar maken ---
+  const SN = 120, stof = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1)); stof.instanceCount = SN; { const a = new Float32Array(SN * 4); for (let i = 0; i < SN; i++) { const h = R() * 6.283, q = 5.5 + Math.pow(R(), .7) * 32; a.set([Math.cos(h) * q, Math.sin(h) * q, R() * 160, R()], i * 4); } stof.setAttribute('a', new THREE.InstancedBufferAttribute(a, 4)); }
+  const stofU = { sn: { value: 1 }, weg: { value: 0 } }; voeg(stof, new THREE.ShaderMaterial({ uniforms: stofU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: 'attribute vec4 a;varying vec2 u;varying float o,k;uniform float weg,sn;void main(){u=uv;k=a.w;float z=mod(a.z+weg,160.)-145.;vec3 c=vec3(a.xy,z);vec3 zij=normalize(cross(vec3(0.,0.,1.),c-cameraPosition));vec3 p=c+zij*position.x*.085+vec3(0.,0.,position.y*(.3+3.2*sn));o=smoothstep(-145.,-90.,z)*smoothstep(8.,-6.,z)*(.3+.5*a.w);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
+    fragmentShader: 'varying vec2 u;varying float o,k;void main(){float a=smoothstep(.5,.3,abs(u.x-.5))*smoothstep(0.,.6,u.y)*smoothstep(1.,.97,u.y);gl_FragColor=vec4(mix(vec3(.75,.82,1.),vec3(1.,.82,.9),step(.5,k)),a*o);}' })).frustumCulled = false;
+
+  // --- thuiskomst: een landingsplaats in een bloemenweide ---
+  const LD = { zon: V(-.55, .6, .5).normalize(), zonK: C('#fff0cc'), hemelK: C('#a9c8e8'), grondK: C('#6f8a4a') }, D = maakLicht({ zon: LD.zon, mistD: .009 }), aarde = new THREE.Scene();
+  const TD = tekening(D), werpers = [], PZ = 1.05; // hoogte van het platform
+  {
+    const zet = (g, m, x = 0, y = 0, z = 0, o = aarde) => voeg(g, m, x, y, z, o);
+    const h = (x, z) => { const ver = smooth(-14, -90, z), y = (fbm(x * .07 + 3, z * .07) - .5) * lerp(1.1, 9, ver) + ver * 4 + smooth(-95, -150, z) * (8 + 18 * fbm(x * .02, 4)); return lerp(-.02, y, smooth(3.2, 6.5, Math.hypot(x, z))); };
+    const veld = veldU({ vlekken: [] }); aarde.add(lucht(D, { dekking: .47 }), grond(D, veld, h));
+    aarde.add(gras(D, veld, h, (x, z) => Math.hypot(x, z) > 3.05, { n: 56000, hoog: .36, R: rng(8), plek: q => { const d = Math.pow(q(), 1.5) * 34, z = 9 - d; return [(q() * 2 - 1) * (5 + d * .8), z]; } }));
+    // rond platform met een geschilderde ster
+    const ster = (x, z) => { const a = Math.atan2(x, -z), q = Math.hypot(x, z), f = Math.abs(((a / 6.28319 * 5 + 5.5) % 1) - .5) * 2; return q < lerp(1.7, .78, f); };
+    const blad = new THREE.RingGeometry(0, 2.72, 200, 60).rotateX(-Math.PI / 2);
+    const l = [verf(blad.translate(0, PZ + .012, 0), (c, x, y, z) => { const q = Math.hypot(x, z); c.set(q > 2.42 ? (Math.floor((Math.atan2(z, x) + 4) * 12 / 6.28319 * 2) % 2 ? '#ff6f5b' : '#fff3df') : ster(x, z) ? '#ffc94f' : '#8fb7c9').multiplyScalar(.93 + .14 * noise(x * 3, z * 3)); }), verf(cil(2.72, 2.85, .3, 96).translate(0, PZ - .15, 0), '#e9d9bd')];
+    for (let i = 0; i < 12; i++) { const a = i * .5236 + .26; l.push(verf(cil(.13, .16, 1.3, 12).translate(Math.cos(a) * 2.5, PZ - .85, Math.sin(a) * 2.5), '#9a6b45')); }
+    for (let i = 0; i < 4; i++) l.push(verf(new THREE.BoxGeometry(1.3, .14, .42).translate(0, PZ - .12 - i * .25, 2.95 + i * .36), i % 2 ? '#b98a5c' : '#a97b50'));
+    werpers.push(zet(voegSamen(l), TD));
+    // bomen, dorp en schapen
+    const bomen = [], z = rng(14), pal = [['#3f7d3c', '#93c455'], ['#4a8a45', '#b0d862'], ['#2f6a4c', '#7fb56a']], stam = []; const boom = (x, d, s, den, dicht, blad) => { const y = h(x, d) - .15, [donker, licht] = den ? pal[2] : pal[z() * 2 | 0]; bomen.push({ x, y, z: d, s, donker, licht, dicht, blad, trossen: den ? dennentros(z) : trossen(z, 1.05) }); stam.push([x, y, d, s]); };
+    for (const [x, d, s, n] of [[9.5, -7, 2.3, 0], [12.5, -4.5, 2, 1], [-12.5, -9, 2.2, 0], [-15.5, -7, 2.3, 1], [6.4, -12, 1.7, 1]]) boom(x, d, s, n, 110, .29);
+    for (let i = 0, k = 0; i < 3000 && k < 130; i++) { const d = -22 - Math.pow(z(), .8) * 75, x = (z() * 2 - 1) * (14 - d * .8); if (noise(x * .06 + 2, d * .06) < .5) continue; boom(x, d, 1.5 + z() * 1.1, z() < .5, 16, .62); k++; }
+    const kr = kruinen(D, bomen), o = new THREE.InstancedMesh(verf(cil(.09, .17, 1.7, 8).translate(0, .75, 0), '#8a6244'), TD, stam.length), m = new THREE.Matrix4(); stam.forEach(([x, y, d, s], i) => o.setMatrixAt(i, m.makeScale(s, s, s).setPosition(x, y, d))); o.frustumCulled = false; aarde.add(kr, o); werpers.push(kr, o);
+    for (const [x, d, s, q, k] of [[-7.4, -14, 1.35, .5, '#e2735b'], [-2.4, -18, 1.35, .1, '#e8a24a'], [11, -17, 1.4, -.5, '#d9665f']]) { const w = zet(huisje(k, undefined, x | 0), TD, x, h(x, d) - .1, d); w.scale.setScalar(s); w.rotation.y = q; werpers.push(w); }
+    const [lijf, kop] = schaap(); for (const [x, d, q] of [[-5, -2.6, -.4], [-6.1, -.9, -.2], [5.2, -3.4, 3.4]]) { const g = new THREE.Group(); g.position.set(x, h(x, d), d); g.rotation.y = q; aarde.add(g); zet(lijf, TD, 0, 0, 0, g); zet(kop, TD, .46, .72, 0, g); werpers.push(g); }
+    const M = tekening(D, { buig: .1, dubbel: true }), q4 = new THREE.Quaternion(), eu = new THREE.Euler();
+    [['#ffffff', '#ffc53d', 1], ['#ff8fa3', '#fff1b8', 9], ['#ffd34e', '#f09a2e', 17], ['#8fa8f5', '#fff1b8', 25]].forEach(([k, hart, zaad]) => { const p = []; for (let i = 0; i < 2600 && p.length < 120; i++) { const d = Math.pow(z(), 1.3) * 16, y = 7.5 - d, x = (z() * 2 - 1) * (4 + d * .8); if (Math.hypot(x, y) > 3.6 && noise(x * .5 + zaad, y * .5) > .62) p.push([x, y]); } const f = new THREE.InstancedMesh(bloem(k, hart), M, p.length); p.forEach(([x, y], i) => f.setMatrixAt(i, m.compose(V(x, h(x, y) + .02, y), q4.setFromEuler(eu.set(.25 + z() * .3, z() * 6, 0)), V(1, 1, 1).multiplyScalar(.85 + z() * .65)))); f.frustumCulled = false; aarde.add(f); });
+    // slinger met vlaggetjes tussen twee palen
+    const s = [], A = V(-4.6, 3.5, -2.6), B = V(4.6, 3.5, -2.6), zak = f => A.clone().lerp(B, f).add(V(0, -1.1 * 4 * f * (1 - f) * .75, 0)); for (const p of [A, B]) { s.push(verf(cil(.07, .1, p.y + .8, 12).translate(p.x, (p.y - .6) / 2, p.z), '#b98a5c')); s.push(verf(bol(.13, 14, 10).translate(p.x, p.y + .1, p.z), '#ffc94f')); }
+    s.push(verf(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => zak(i / 12))), 60, .018, 6), '#fff3df')); for (let i = 0; i < 17; i++) { const p = zak((i + .5) / 17), t = new THREE.Shape([new THREE.Vector2(-.19, 0), new THREE.Vector2(.19, 0), new THREE.Vector2(0, -.44)]); s.push(verf(new THREE.ShapeGeometry(t).translate(p.x, p.y, p.z), ['#ff6f5b', '#ffc94f', '#45a8b0', '#fff3df'][i % 4])); }
+    werpers.push(zet(voegSamen(s), tekening(D, { dubbel: true })));
+    aarde.updateMatrixWorld(true); bakSchaduw(r, aarde, D, werpers, { midden: V(0, 0, -6), straal: 24 });
+  }
+  const vlek = voeg(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { a: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float a;void main(){gl_FragColor=vec4(.05,.12,.22,a*smoothstep(1.,.25,length(u)));}' }), .3, PZ + .03, -.25, aarde);
+  const feest = confetti(['#ff6f5b', '#ffffff', '#ffc94f', '#45a8b0', '#b79bff'], { n: 280, bron: [[-3.2, 1.2, 1], [3.2, 1.2, 1]], kracht: 8 }); aarde.add(feest);
+
+  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), eu = new THREE.Euler(), p3 = V(), s3 = V(), kijk = V(), et = V();
+  const DUIK = 2.5, LAND = 7.4; // seconden na het einde: door de wolken, wielen aan de grond
+  let dv = 9, weg = 0, kr = .35, staand = 0, e = 0, thuis = false, flits = 0;
+  const wissel = naar => { thuis = naar; const d = naar ? LD : RL, s = naar ? aarde : ruimte; L.zon.value.copy(d.zon); for (const k of ['zonK', 'hemelK', 'grondK']) L[k].value.copy(d[k]); s.add(raket, pluim); };
+
   return {
-    scene, camera, donker: true, gloed: .42, drempel: .95, vignet: .5, diepte: .08, warm: .35, opzij: .1, omlaag: .1,
-    status(p) { const s = p * REIS; const v = PLANETEN.find((q, i) => i && s < q.d - 8); return p <= 0 ? 'Vertrek: Aarde' : p >= 1 ? '' : `Volgende: ${v ? v.naam : 'Neptunus'}`; },
-    maat(a) { staand = a < 1 ? 1 : 0; camera.fov = staand ? 62 : 46; raket.scale.setScalar(staand ? .72 : .8); dv = staand ? 10.5 : 9; },
+    get scene() { return thuis ? aarde : ruimte; }, camera, wit: 0,
+    get gloed() { return thuis ? .16 : .3; }, get drempel() { return thuis ? 1.02 : .92; }, vignet: .24, diepte: .14, warm: .3, opzij: .1, omlaag: .08,
+    get scherpte() { return thuis ? { op: 10.5, voor: 6, achter: 40, marge: 5, straal: .007 } : null; },
+    status(p) { const s = p * REIS, v = PLANETEN.find((q, i) => i && s < q.d - 10); return p <= 0 ? 'Vertrek: Neptunus' : `Volgende: ${v ? v.naam : 'Aarde'}`; },
+    // Naam van de planeet die nu het best in beeld is, met de plek op het scherm.
+    etiket() {
+      if (thuis || e > .8) return null;
+      let best = null, bz = 0;
+      for (const q of planeten) { const z = -q.g.position.z; if (z < 34 || z > 235) continue; const o = smooth(34, 48, z) * smooth(235, 190, z); if (o > bz) { bz = o; best = q; } }
+      if (!best) return null;
+      et.copy(best.g.position); et.y -= best.g.scale.x * (best.ring === 1 ? 1.12 : 1.16); et.project(camera);
+      return { naam: best.naam[0].toUpperCase() + best.naam.slice(1), weetje: best.weetje, x: (et.x + 1) / 2, y: (1 - et.y) / 2, o: bz };
+    },
+    maat(a) { staand = a < 1 ? 1 : 0; dv = staand ? 11.5 : 9; },
     zet(p, t, klaar, dt = .016) {
-      U.uT.value = t; const s = p * REIS, vaart = p > 0 && !klaar ? 1 : 0; kr += ((vaart ? 1 : klaar ? .12 : .3) - kr) * Math.min(1, dt * 1.6); vlamU.kr.value = kr; vuurlicht.intensity = 6 * kr * (1 + .12 * Math.sin(t * 31)); stofU.sn.value = kr; weg += dt * (2 + 46 * kr); stofU.weg.value = weg;
-      planeten.forEach((q, i) => { q.g.position.set(q.x * (staand ? .55 : 1), q.y, -(q.d - s)); q.g.visible = q.d - s > -q.r - 14; q.g.scale.setScalar(q.r * Math.max(.001, smooth(640, 270, q.d - s))); q.u.draai.value = t * (q.soort === 2 ? .025 : .012) + i * 1.7; });
-      const zicht = s > 140 && s < 520; gordel.visible = zicht; if (zicht) { gd.forEach((g, i) => { m4.compose(p3.set(g.x, g.y, -(g.d - s)), q4.setFromEuler(eu.set(g.a + t * g.w, g.b + t * g.w * .7, 0)), s3.setScalar(g.d - s < -6 ? 0 : g.s)); gordel.setMatrixAt(i, m4); }); gordel.instanceMatrix.needsUpdate = true; }
-      raket.position.set(Math.sin(t * .37) * .22 + (staand ? -1.5 : .1), Math.sin(t * .53) * .16 + (staand ? .1 : .35), 0); raket.rotation.set(Math.sin(t * .53 + .6) * .03 + .13, Math.sin(t * .31) * .035 + .42, Math.sin(t * .23) * .14);
-      gloed.scale.setScalar((3 + 2.6 * kr) * (1 + .03 * Math.sin(t * 29))); gloed.material.opacity = .12 + .26 * kr;
-      const k = (t % 17) / 1.5; komeet.visible = k < 1; if (k < 1) { const z = Math.floor(t / 17) % 2; komeet.position.set(lerp(-260, 120, k) + z * 90, lerp(190, 80, k), -420); komeet.rotation.z = -.28; komeet.material.uniforms.o.value = Math.sin(k * 3.14) * .9; }
-      camera.position.set(-4.1 + Math.sin(t * .13) * .3, 2.25 + Math.sin(t * .19) * .14, dv - 1.2); camera.lookAt(kijk.set(.5, .9, -9));
+      if (!klaar && thuis) { flits = 1; wissel(false); }
+      e = klaar ? e + dt : 0; flits = Math.max(0, flits - dt * 1.1); if (e >= DUIK && !thuis) wissel(true);
+      this.wit = Math.max(smooth(DUIK - 1, DUIK - .1, e) * smooth(DUIK + 1.3, DUIK + .1, e), smooth(0, 1, flits));
+      L.uT.value = D.uT.value = t; camera.fov = thuis ? (staand ? 58 : 40) : staand ? 62 : 46; camera.updateProjectionMatrix();
+      if (thuis) return this.landing(t);
+      const duik = smooth(.2, DUIK, e), s = p * REIS + duik * duik * 78, vaart = p > 0 ? 1 : 0; kr += ((vaart ? 1 + duik * .6 : .42) - kr) * Math.min(1, dt * 1.6); vlamU.kr.value = kr; stofU.sn.value = kr; weg += dt * (2 + 40 * kr); stofU.weg.value = weg;
+      planeten.forEach((q, i) => { const z = q.d - s, laatste = q.soort === 0; q.g.position.set(q.x * (staand ? .52 : 1) * (laatste ? 1 - .8 * duik : 1), q.y * (laatste ? 1 - .7 * duik : 1), -z); q.g.visible = z > -q.r - 14 && z < 420; q.g.scale.setScalar(q.r * Math.max(.001, smooth(420, 190, z))); q.u.draai.value = t * (q.soort === 2 ? .03 : .018) + i * 1.7; });
+      const zicht = s > 430 && s < 830; gordel.visible = zicht; if (zicht) { gd.forEach((g, i) => { const z = g.d - s; m4.compose(p3.set(g.x, g.y, -z), q4.setFromEuler(eu.set(g.a + t * g.w, g.b + t * g.w * .7, 0)), s3.setScalar(z < -4 ? .0001 : g.s * Math.max(.0001, smooth(240, 170, z)))); gordel.setMatrixAt(i, m4); }); gordel.instanceMatrix.needsUpdate = true; }
+      const sch = staand ? .66 : .74, hx = (staand ? -1.1 : .2) - duik * .5, hy = (staand ? .1 : .5) + duik * .6;
+      raket.position.set(hx + Math.sin(t * .37) * .2, hy + Math.sin(t * .53) * .16, -duik * duik * 26); raket.scale.setScalar(sch); raket.rotation.set(Math.sin(t * .53 + .6) * .04 + .2, Math.sin(t * .31) * .05 + lerp(.72, .3, duik), Math.sin(t * .23) * .12, 'YXZ');
+      romp.rotation.x = -Math.PI / 2; romp.position.set(0, 0, 2.2);
+      raket.updateMatrixWorld(); for (const o of pd) { const f = ((o.i / PN + t * .16) % 1), b = (.05 + .34 * Math.sin(Math.min(1, f * 1.25) * Math.PI)) * o.s * Math.min(1, kr); p3.set(Math.cos(o.a) * (.1 + f * .75) * o.q, -1.1 - f * 7.5 * Math.min(1.1, kr), Math.sin(o.a) * (.1 + f * .75) * o.q).applyMatrix4(romp.matrixWorld); pluim.setMatrixAt(o.i, m4.makeScale(b, b, b).setPosition(p3)); } pluim.instanceMatrix.needsUpdate = true;
+      camera.position.set(-4.3 + Math.sin(t * .13) * .3, 2.3 + Math.sin(t * .19) * .14, dv - 1.2); camera.lookAt(kijk.set(.5, .9, -9));
+    },
+    landing(t) {
+      const f = clamp((e - DUIK) / (LAND - DUIK)), hoog = Math.pow(1 - f, 2.2) * 15, na = e - LAND, veer = na > 0 ? Math.exp(-na * 3.4) * Math.sin(na * 12) : 0, sch = .92;
+      raket.position.set(Math.sin(t * 1.1) * .22 * (1 - f), PZ + hoog - Math.max(0, veer) * .05, 0); raket.scale.set(sch * (1 + veer * .05), sch * (1 - veer * .08), sch * (1 + veer * .05)); raket.rotation.set(0, -RAAM + .14 + (1 - f) * .9, Math.sin(t * 1.3) * .05 * (1 - f)); romp.rotation.x = 0; romp.position.set(0, 0, 0);
+      vlamU.kr.value = Math.max(.001, na > 0 ? .5 * smooth(.35, 0, na) : lerp(1.1, .5, f)); vlammen.forEach(v => { v.visible = na < .35; });
+      vlek.material.uniforms.a.value = .5 * smooth(9, 0, hoog); vlek.scale.setScalar(1.15 + hoog * .13);
+      // stofwolk die over het platform uitrolt
+      for (const o of pd) { const start = LAND - 1.1 + o.q * 1.2, u = clamp((e - start) / 2.2), q = 1 - Math.pow(1 - u, 2.4), b = Math.sin(Math.min(1, u * 1.02) * Math.PI) * .42 * o.s; pluim.setMatrixAt(o.i, m4.makeScale(b, b * .85, b).setPosition(Math.cos(o.a) * (.5 + q * 3.1), PZ + .08 + q * o.s * .3, Math.sin(o.a) * (.5 + q * 2.8))); } pluim.instanceMatrix.needsUpdate = true;
+      feest.zet(na - .5);
+      const rust = smooth(DUIK, LAND, e); camera.position.set(Math.sin(t * .1) * .3, lerp(4.2, 2.9, rust), staand ? 14 : 11.8); camera.lookAt(kijk.set(0, lerp(6.6, 3, rust) + (staand ? .4 : 0), 0));
     },
   };
 }
