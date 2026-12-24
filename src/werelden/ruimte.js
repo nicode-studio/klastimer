@@ -148,7 +148,7 @@ export default function maak(r) {
   });
 
   // --- rookpluimpjes: in de ruimte een staart van sterrenstof, bij de landing een stofwolk ---
-  const PN = 46, pluim = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 4), tekening(L, { kleur: '#ffffff', rand: .5, wolk: 0 }), PN), pd = Array.from({ length: PN }, (_, i) => ({ a: R() * 6.283, q: R(), s: .5 + R() * .7, i })); for (let i = 0; i < PN; i++) pluim.setColorAt(i, C(['#ffd9e8', '#d9ccff', '#ffe9cf'][i % 3])); pluim.frustumCulled = false; ruimte.add(pluim);
+  const PN = 46, pluim = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 4), tekening(L, { kleur: '#ffffff', rand: .5, wolk: 0 }), PN), pd = Array.from({ length: PN }, (_, i) => ({ a: R() * 6.283, q: R(), s: .5 + R() * .7, i })); const pluimKleur = k => { for (let i = 0; i < PN; i++) pluim.setColorAt(i, C(k[i % k.length])); pluim.instanceColor.needsUpdate = true; }; pluimKleur(['#ffd9e8', '#d9ccff', '#ffe9cf']); pluim.frustumCulled = false; ruimte.add(pluim);
 
   // --- strepen sterrenstof die de snelheid voelbaar maken ---
   const SN = 120, stof = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1)); stof.instanceCount = SN; { const a = new Float32Array(SN * 4); for (let i = 0; i < SN; i++) { const h = R() * 6.283, q = 5.5 + Math.pow(R(), .7) * 32; a.set([Math.cos(h) * q, Math.sin(h) * q, R() * 160, R()], i * 4); } stof.setAttribute('a', new THREE.InstancedBufferAttribute(a, 4)); }
@@ -192,7 +192,7 @@ export default function maak(r) {
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), eu = new THREE.Euler(), p3 = V(), s3 = V(), kijk = V(), et = V();
   const DUIK = 2.5, LAND = 7.4; // seconden na het einde: door de wolken, wielen aan de grond
   let dv = 9, weg = 0, kr = .35, staand = 0, e = 0, thuis = false, flits = 0;
-  const wissel = naar => { thuis = naar; const d = naar ? LD : RL, s = naar ? aarde : ruimte; L.zon.value.copy(d.zon); for (const k of ['zonK', 'hemelK', 'grondK']) L[k].value.copy(d[k]); s.add(raket, pluim); };
+  const wissel = naar => { thuis = naar; const d = naar ? LD : RL, s = naar ? aarde : ruimte; L.zon.value.copy(d.zon); for (const k of ['zonK', 'hemelK', 'grondK']) L[k].value.copy(d[k]); pluimKleur(naar ? ['#fffaf0', '#fff1dc'] : ['#ffd9e8', '#d9ccff', '#ffe9cf']); s.add(raket, pluim); };
 
   return {
     get scene() { return thuis ? aarde : ruimte; }, camera, wit: 0,
@@ -230,7 +230,7 @@ export default function maak(r) {
       vlamU.kr.value = Math.max(.001, na > 0 ? .5 * smooth(.35, 0, na) : lerp(1.1, .5, f)); vlammen.forEach(v => { v.visible = na < .35; });
       vlek.material.uniforms.a.value = .5 * smooth(9, 0, hoog); vlek.scale.setScalar(1.15 + hoog * .13);
       // stofwolk die over het platform uitrolt
-      for (const o of pd) { const start = LAND - 1.1 + o.q * 1.2, u = clamp((e - start) / 2.2), q = 1 - Math.pow(1 - u, 2.4), b = Math.sin(Math.min(1, u * 1.02) * Math.PI) * .42 * o.s; pluim.setMatrixAt(o.i, m4.makeScale(b, b * .85, b).setPosition(Math.cos(o.a) * (.5 + q * 3.1), PZ + .08 + q * o.s * .3, Math.sin(o.a) * (.5 + q * 2.8))); } pluim.instanceMatrix.needsUpdate = true;
+      for (const o of pd) { const start = LAND - 1.1 + o.q * 1.2, u = clamp((e - start) / 1.5), q = 1 - Math.pow(1 - u, 2.4), b = Math.sin(Math.min(1, u * 1.02) * Math.PI) * .42 * o.s; pluim.setMatrixAt(o.i, m4.makeScale(b, b * .85, b).setPosition(Math.cos(o.a) * (.7 + q * 1.9), PZ + .08 + q * o.s * .3, Math.sin(o.a) * (.7 + q * 1.8))); } pluim.instanceMatrix.needsUpdate = true;
       feest.zet(na - .5);
       const rust = smooth(DUIK, LAND, e); camera.position.set(Math.sin(t * .1) * .3, lerp(4.2, 2.9, rust), staand ? 14 : 11.8); camera.lookAt(kijk.set(0, lerp(6.6, 3, rust) + (staand ? .4 : 0), 0));
     },
