@@ -144,9 +144,10 @@ function beweeg() {
   clearTimeout(rustklok);
   if (timer.state !== 'running' || zeker) return;
   rustklok = setTimeout(() => {
+    if (matchMedia('(hover:hover)').matches && document.querySelector('.ui:hover')) return beweeg(); // muis rust op een knop
     if (document.activeElement?.matches(':focus-visible')) return; // wie met het toetsenbord werkt, houdt zijn knoppen
     document.activeElement?.blur?.(); document.body.classList.add('rust');
-  }, 3200);
+  }, 4000);
 }
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'focusin']) addEventListener(e, beweeg, { passive: true });
 
