@@ -20,3 +20,20 @@ export function confetti(kleuren, { n = 220, bron = [[0, 0, 0]], kracht = 7, spr
   m.zet = e => { m.visible = e > 0 && e < 12; m.material.uniforms.e.value = e; };
   return m;
 }
+
+// Vuurwerk: ronde bloemen van licht die één voor één openspatten.
+export function vuurwerk(kleuren, { n = 9, punten = 110, midden = [0, 9, -14], breed = 11, hoog = 3 } = {}) {
+  const R = rng(21), o = [], d = [], k = [], N = n * punten;
+  for (let i = 0; i < n; i++) {
+    const x = midden[0] + (i % 2 ? 1 : -1) * (.25 + .75 * R()) * breed, y = midden[1] + (R() - .4) * hoog, z = midden[2] + (R() - .5) * 4, start = i * .72 + R() * .3, r = 2.1 + R() * 1.3, c = C(kleuren[i % kleuren.length]), c2 = C(kleuren[(i + 2) % kleuren.length]);
+    for (let j = 0; j < punten; j++) { const u = 1 - 2 * (j + .5) / punten, a = j * 2.39996, q = Math.sqrt(1 - u * u), f = j % 3 ? r : r * .55, h = j % 3 ? c : c2; o.push(x, y, z, start); d.push(Math.cos(a) * q * f, u * f, Math.sin(a) * q * f, R()); k.push(h.r, h.g, h.b); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 3), 3)); g.setAttribute('o', new THREE.Float32BufferAttribute(o, 4)); g.setAttribute('d', new THREE.Float32BufferAttribute(d, 4)); g.setAttribute('k', new THREE.Float32BufferAttribute(k, 3));
+  const m = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { e: { value: 0 }, dpr: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute vec4 o,d;attribute vec3 k;uniform float e,dpr;varying vec3 c;varying float a;
+      void main(){float t=e-o.w;float ronde=floor(max(t,0.)/7.);t=e>21.?t:t-ronde*7.;float op=step(0.,t);float f=1.-exp(-2.6*max(t,0.));vec3 p=o.xyz+d.xyz*f;p.y-=.32*max(t,0.)*max(t,0.);
+      a=op*smoothstep(2.7,.9,t+d.w*.5)*(.12+.88*smoothstep(.08,.5,t))*(.65+.35*sin(t*26.+d.w*40.)*smoothstep(.5,1.6,t));c=mix(vec3(1.),k,smoothstep(0.,.35,t));vec4 m=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;gl_PointSize=a<.01?0.:dpr*(2.4+2.*(1.-f))*110./-m.z;}`,
+    fragmentShader: 'varying vec3 c;varying float a;void main(){float r=length(gl_PointCoord-.5);gl_FragColor=vec4(c*1.5,smoothstep(.5,.0,r)*a);}' }));
+  m.frustumCulled = false; m.visible = false; m.zet = (e, dpr = 1) => { m.visible = e > 0 && e < 30; m.material.uniforms.e.value = e; m.material.uniforms.dpr.value = dpr; };
+  return m;
+}

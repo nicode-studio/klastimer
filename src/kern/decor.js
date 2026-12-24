@@ -59,7 +59,8 @@ export const bloem = (kleur, hart) => { const l = [verf(cil(.007, .01, .3, 5).tr
 // Voeten op y = 0, ongeveer 2,2 hoog, kijkt naar +z. Geeft een lijst gekleurde geometrieën.
 export function poppetje({ haar = 'kort', haarK = '#6b4327', huid = '#f7cda6', trui = '#ff6f5b', broek = '#3f5f8f', benen = true, armen = true, muts } = {}) {
   const l = [], v = (g, k) => l.push(verf(g, k)), H = 1.62, blos = C(huid).lerp(C('#ff6f61'), .42), wit = C('#ffffff');
-  if (benen) for (const q of [-1, 1]) { v(new THREE.CapsuleGeometry(.115, .36, 6, 16).translate(q * .15, .36, 0), broek); v(bol(.15, 20, 14).scale(1, .68, 1.4).translate(q * .16, .1, .06), '#fff3df'); v(bol(.152, 20, 8).scale(1, .3, 1.42).translate(q * .16, .045, .06), '#d9694f'); }
+  if (benen === 'zit') for (const q of [-1, 1]) { v(new THREE.CapsuleGeometry(.115, .3, 6, 16).rotateX(Math.PI / 2).translate(q * .15, .56, .24), broek); v(new THREE.CapsuleGeometry(.105, .2, 6, 16).translate(q * .15, .36, .46), broek); v(bol(.15, 20, 14).scale(1, .68, 1.4).translate(q * .15, .17, .53), '#fff3df'); }
+  else if (benen) for (const q of [-1, 1]) { v(new THREE.CapsuleGeometry(.115, .36, 6, 16).translate(q * .15, .36, 0), broek); v(bol(.15, 20, 14).scale(1, .68, 1.4).translate(q * .16, .1, .06), '#fff3df'); v(bol(.152, 20, 8).scale(1, .3, 1.42).translate(q * .16, .045, .06), '#d9694f'); }
   // trui met boord en kraag
   v(new THREE.LatheGeometry(new THREE.SplineCurve([[.02, .5], [.27, .52], [.325, .66], [.3, .9], [.215, 1.12], [.11, 1.22], [.02, 1.23]].map(p => new THREE.Vector2(...p))).getPoints(40), 40).scale(1, 1, .86), (c, x, y) => { c.set(trui); if (y < .6) c.multiplyScalar(.8); else if (y > .78 && y < .87) c.lerp(wit, .75); });
   v(new THREE.TorusGeometry(.13, .05, 12, 28).rotateX(Math.PI / 2).translate(0, 1.19, 0), C(trui).lerp(wit, .35).getStyle());
@@ -82,8 +83,13 @@ export function poppetje({ haar = 'kort', haarK = '#6b4327', huid = '#f7cda6', t
     if (haar === 'staart') for (const q of [-1, 1]) { lok(q * .56, .1, -.1, .17, .95, 1.1); lok(q * .64, -.12, -.1, .13, .85, 1.35, q * .25); v(new THREE.TorusGeometry(.085, .035, 8, 18).rotateY(Math.PI / 2).translate(q * .475, H + .14, -.08), '#ff6f5b'); }
     else { lok(.05, .52, .02, .11, .8, 1.3, -.5); lok(-.06, .51, -.02, .1, .8, 1.2, .4); }
   }
-  if (muts) { v(new THREE.SphereGeometry(.57, 40, 22, 0, 6.2832, 0, 1.35).rotateX(-.3).translate(0, H + .07, -.03), muts); v(new THREE.TorusGeometry(.545, .07, 12, 48).rotateX(Math.PI / 2 - .3).translate(0, H + .185, -.06), C(muts).lerp(wit, .6).getStyle()); v(bol(.13, 18, 12).translate(0, H + .66, -.2), '#fff3df'); }
+  if (muts) l.push(...mutsje(muts));
   return l;
+}
+// Losse muts, zodat een personage ze ook tijdens de timer kan opzetten.
+export function mutsje(kleur) {
+  const H = 1.62, licht = C(kleur).lerp(C('#ffffff'), .6).getStyle();
+  return [verf(new THREE.SphereGeometry(.58, 40, 22, 0, 6.2832, 0, 1.35).rotateX(-.3).translate(0, H + .08, -.03), kleur), verf(new THREE.TorusGeometry(.55, .075, 12, 48).rotateX(Math.PI / 2 - .3).translate(0, H + .2, -.06), licht), verf(bol(.14, 18, 12).translate(0, H + .69, -.2), '#fff3df')];
 }
 const arm = (q, trui, huid) => [verf(new THREE.CapsuleGeometry(.085, .3, 6, 16).translate(0, -.2, 0), (c, x, y) => c.set(trui).multiplyScalar(y < -.32 ? .82 : 1)), verf(bol(.1, 18, 14).translate(0, -.47, 0), huid)];
 
@@ -93,4 +99,12 @@ export function kind(m, o = {}) {
   const a = [-1, 1].map(q => { const n = new THREE.Mesh(voegSamen(arm(q, trui, huid)), m); n.position.set(q * .23, 1.07, 0); g.add(n); return n; });
   g.zwaai = (k, t) => a.forEach((n, i) => { const q = i ? 1 : -1; n.rotation.z = q * (.32 + 2.2 * k + .3 * k * Math.sin(t * 9 + i)); }); g.zwaai(0, 0);
   return g;
+}
+
+// Afgerond rotsblok met vlakke breuken en mos bovenop.
+export function rots(r, R, kleur = '#a08a7c', mos = '#6f9a45') {
+  const g = new THREE.SphereGeometry(1, 36, 26), p = g.attributes.position, v = V(), k = C(kleur), a = R() * 9, vl = Array.from({ length: 7 }, () => [V(R() * 2 - 1, (R() * 2 - 1) * .7, R() * 2 - 1).normalize(), .68 + R() * .2]);
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let f = 1 + .1 * Math.sin(v.x * 3 + a) * Math.cos(v.z * 2.6 + a); for (const [n, d] of vl) { const q = v.dot(n) * f; if (q > d) f *= lerp(1, d / q, .8); } p.setXYZ(i, v.x * f * r * 1.15, v.y * f * r * .88, v.z * f * r); }
+  g.computeVertexNormals(); g.rotateY(R() * 6);
+  return verf(g, (c, x, y, z, n) => c.copy(k).multiplyScalar(.86 + .28 * noise(x / r * 3 + a, y / r * 3 + z / r * 2)).lerp(C('#5d5a66'), smooth(-.1, -.8, y / r) * .5).lerp(C(mos), smooth(.45, .8, n + (noise(x / r * 4, z / r * 4 + a) - .5) * .5) * .85));
 }

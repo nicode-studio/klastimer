@@ -1,8 +1,8 @@
-// 2e graad. Geïllustreerde vallei: een luchtballon stijgt van de weide naar een berghut en landt daar bij zonsondergang.
+// 3e leerjaar. Geïllustreerde vallei: een luchtballon stijgt van de weide naar een berghut en landt daar bij zonsondergang.
 import * as THREE from 'three';
 import { V, C, RUIS, rng, clamp, lerp, smooth, noise, fbm, verf, voegSamen } from '../kern/hulp.js';
 import { bakSchaduw, dennentros, gras, grond, kruinen, lucht, maakLicht, tekening, trossen, veldU } from '../kern/natuur.js';
-import { bloem, bol, cil, huisje, kind, poppetje, schaap } from '../kern/decor.js';
+import { bloem, bol, cil, huisje, kind, rots, schaap } from '../kern/decor.js';
 import { confetti } from '../kern/feest.js';
 
 // Het licht van de dag: heldere ochtend, warme middag, gouden avond.
@@ -58,13 +58,12 @@ export default function maak(r3) {
   }
 
   // --- stromend water, stenen langs de oever en schuim onder de waterval ---
-  let beekM;
   const STROOM = `uniform float uT;uniform vec3 zonK,hemelK,mistK;uniform float mistD;${RUIS}
       vec3 waterK(vec3 diep,vec3 licht,float g,float schuim){vec3 c=mix(diep,licht,g);c=mix(c,vec3(1.),schuim);return c*(hemelK*.42+zonK*.72);}`;
   {
     const P = [], W = [], D = [], I = [], M = 10; beek.forEach((p, i) => { const q = beek[Math.min(BN, i + 1)], o = beek[Math.max(0, i - 1)], n = V(q.z - o.z, 0, o.x - q.x).normalize(), b = breed[i] * 1.35; for (let j = 0; j <= M; j++) { const u = j / M * 2 - 1, x = p.x + n.x * u * b, z = p.z + n.z * u * b; P.push(x, p.y, z); W.push(u * b, i / BN * 46, i / BN); D.push(p.y - h(x, z)); if (i < BN && j < M) { const k = i * (M + 1) + j; I.push(k, k + M + 1, k + 1, k + 1, k + M + 1, k + M + 2); } } });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('s', new THREE.Float32BufferAttribute(W, 3)); g.setAttribute('diep', new THREE.Float32BufferAttribute(D, 1)); g.setIndex(I);
-    beekM = new THREE.ShaderMaterial({ uniforms: { ...L, poel: { value: POEL } }, side: THREE.DoubleSide, vertexShader: 'attribute vec3 s;attribute float diep;varying vec3 v,w;varying float d,z;void main(){v=s;d=diep;w=position;vec4 m=viewMatrix*vec4(position,1.);z=-m.z;gl_Position=projectionMatrix*m;}',
+    const beekM = new THREE.ShaderMaterial({ uniforms: { ...L, poel: { value: POEL } }, side: THREE.DoubleSide, vertexShader: 'attribute vec3 s;attribute float diep;varying vec3 v,w;varying float d,z;void main(){v=s;d=diep;w=position;vec4 m=viewMatrix*vec4(position,1.);z=-m.z;gl_Position=projectionMatrix*m;}',
       fragmentShader: `varying vec3 v,w;varying float d,z;uniform vec3 poel;${STROOM}void main(){if(d<-.01)discard;float pl=smoothstep(.13,.04,v.z);vec2 q=vec2(v.x*2.6,v.y*1.1-uT*1.25);q.x+=.5*n2(vec2(v.y*.8-uT*.5,v.x));float g=n2(q)*.6+n2(q*vec2(2.3,1.9)+4.)*.4;
         float r=length((w.xz-poel.xz-vec2(.35,-1.05))*vec2(1.,1.2));float kring=smoothstep(.62,.95,.5+.5*sin(r*9.-uT*4.5+2.*n2(w.xz*2.)))*smoothstep(2.3,.6,r);
         float sch=smoothstep(.62,.72,g)*(1.-pl)*.75+kring*pl*.7+smoothstep(.13,.03,d-.05*n2(vec2(v.y*3.-uT,v.x*4.)))*.8+pl*smoothstep(1.15,.35,r+.5*n2(w.xz*3.+vec2(uT*.7,-uT)));
@@ -93,9 +92,11 @@ export default function maak(r3) {
 
   // --- rots met de berghut: het doel van de reis ---
   const topH = (x, z) => TOP + .28 * (1 - Math.hypot(x - TX, z - TZ) / 3.6) + (noise(x * .9, z * .9) - .5) * .16;
-  const bronPad = new THREE.CatmullRomCurve3([[-1.7, -2.5], [-1.25, -1.2], [-.5, .1], [-.75, 1.4], [-1.32, 3.05], [-1.5, 3.5]].map(([x, z]) => V(TX + x, 0, TZ + z))).getSpacedPoints(40), bijBron = (x, z) => Math.min(...bronPad.map(p => Math.hypot(x - p.x, z - p.z)));
   const GEUL = 1.98; // richting waarin de waterval valt
   const rand = a => 3.55 * (1 + (noise(Math.cos(a) * 1.7 + 7, Math.sin(a) * 1.7 + 4) - .5) * .4);
+  const ri = V(Math.cos(GEUL), 0, Math.sin(GEUL)), zij = V(-ri.z, 0, ri.x), LIP = rand(GEUL) - .02;
+  const bronPad = new THREE.CatmullRomCurve3([[-1.7, -2.5], [-1.25, -1.2], [-.5, .1], [ri.x * LIP * .55, ri.z * LIP * .55], [ri.x * (LIP - .7), ri.z * (LIP - .7)], [ri.x * LIP, ri.z * LIP]].map(([x, z]) => V(TX + x, 0, TZ + z))).getSpacedPoints(48), bijBron = (x, z) => Math.min(...bronPad.map(p => Math.hypot(x - p.x, z - p.z)));
+  const topK = (x, z) => topH(x, z) - .36 * smooth(.66, .3, bijBron(x, z));
   {
     const N = 220, M = 110, P = [], K = [], I = [], c = new THREE.Color(), y0 = -9;
     for (let i = 0; i <= M; i++) for (let j = 0; j <= N; j++) {
@@ -103,12 +104,13 @@ export default function maak(r3) {
       let q = rand(a) * (.8 + .75 * Math.pow(1 - f, 1.7)) + .2 * laag + (noise(ca * 3 + 5, sa * 3 + y * .34) - .5) * 1.25 + (noise(ca * 8, sa * 8 + y * 1.1) - .5) * .34; q = lerp(q, rand(a), smooth(.93, 1, f)); { const da = Math.atan2(Math.sin(a - GEUL), Math.cos(a - GEUL)), onder = smooth(1, .9, f); q += onder * (-.62 * Math.exp(-((da / .17) ** 2)) + .3 * Math.exp(-(((Math.abs(da) - .36) / .14) ** 2)) * (.6 + .6 * noise(y * .8, da > 0 ? 3 : 8))); }
       P.push(TX + ca * q, y, TZ + sa * q);
       const ruis = noise(a * 3 + 2, y * .55), rib = smooth(.35, .8, laag); c.set('#a98f7d').lerp(C('#dcc3a2'), ruis * .85).lerp(C('#8a7a80'), (1 - rib) * .38).lerp(C('#6f9a45'), smooth(.42, .66, noise(ca * 4 + 1, sa * 4 + y * .7)) * smooth(.55, 1, rib) * .85 + 0).lerp(C('#6f9a45'), smooth(TOP - .5 - noise(ca * 5 + 3, sa * 5) * 1.5, TOP - .1, y)); { const da = Math.abs(Math.atan2(Math.sin(a - GEUL), Math.cos(a - GEUL))); c.lerp(C('#56606f'), .72 * smooth(.26, .1, da)); } K.push(c.r, c.g, c.b);
+      if (i === M) P[P.length - 2] -= .36 * smooth(.66, .3, bijBron(TX + ca * q, TZ + sa * q));
       if (i < M && j < N) { const o = i * (N + 1) + j; I.push(o, o + N + 1, o + 1, o + 1, o + N + 1, o + N + 2); }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); g.setIndex(I); g.computeVertexNormals(); werpers.push(voeg(g, tekening(L, { rand: .15 })));
-    const D = [], DK = [], DI = []; for (let i = 0; i <= 12; i++) for (let j = 0; j <= N; j++) { const a = j / N * 6.28319, q = rand(a) * i / 12, x = TX + Math.cos(a) * q, z = TZ + Math.sin(a) * q; D.push(x, i === 12 ? TOP : topH(x, z), z); c.set('#79b045'); DK.push(c.r, c.g, c.b); if (i < 12 && j < N) { const o = i * (N + 1) + j; DI.push(o, o + 1, o + N + 1, o + 1, o + N + 2, o + N + 1); } }
+    const D = [], DK = [], DI = []; for (let i = 0; i <= 26; i++) for (let j = 0; j <= N; j++) { const a = j / N * 6.28319, q = rand(a) * i / 26, x = TX + Math.cos(a) * q, z = TZ + Math.sin(a) * q; const nat = smooth(.6, .3, bijBron(x, z)); D.push(x, i === 26 ? TOP - .36 * smooth(.66, .3, bijBron(x, z)) : topK(x, z), z); c.set('#79b045').lerp(C('#7d6a58'), nat); DK.push(c.r, c.g, c.b); if (i < 26 && j < N) { const o = i * (N + 1) + j; DI.push(o, o + 1, o + N + 1, o + 1, o + N + 2, o + N + 1); } }
     const d = new THREE.BufferGeometry(); d.setAttribute('position', new THREE.Float32BufferAttribute(D, 3)); d.setAttribute('color', new THREE.Float32BufferAttribute(DK, 3)); d.setIndex(DI); d.computeVertexNormals(); werpers.push(voeg(d, T));
-    scene.add(gras(L, veld, topH, (x, z) => Math.hypot(x - TX, z - TZ) < rand(Math.atan2(z - TZ, x - TX)) - .05 && Math.hypot(x - TX - 1, z - TZ + .7) > 1.2 && bijBron(x, z) > .55, { n: 5200, hoog: .3, R: rng(4), plek: q => [TX + (q() * 2 - 1) * 4.2, TZ + (q() * 2 - 1) * 4.2] }));
+    scene.add(gras(L, veld, topH, (x, z) => Math.hypot(x - TX, z - TZ) < rand(Math.atan2(z - TZ, x - TX)) - .05 && Math.hypot(x - TX - 1, z - TZ + .7) > 1.2 && bijBron(x, z) > .6, { n: 5200, hoog: .3, R: rng(4), plek: q => [TX + (q() * 2 - 1) * 4.2, TZ + (q() * 2 - 1) * 4.2] }));
     const st = [], s2 = [[TX + 2.6, TZ - 1.2, .95, 1], [TX - .9, TZ - 2.4, .8, 1], [TX + 2.2, TZ + 1.5, .55, 0]]; for (const [x, z, s, n] of s2) st.push({ x, y: topH(x, z) - .15, z, s, donker: n ? '#2f6a4c' : '#4a8a45', licht: n ? '#7fb56a' : '#b4d65a', dicht: 100, blad: .27, trossen: n ? dennentros(R) : trossen(R) });
     for (let i = 0; i < 26; i++) { let a = R() * 6.28; const y = -3 + R() * 16.5; if (Math.abs(a - GEUL) < .42) a += .9; const q = rand(a) * (.8 + .75 * Math.pow(1 - (y - y0) / 24, 1.7)) + .15; st.push({ x: TX + Math.cos(a) * q, y: y - .2, z: TZ + Math.sin(a) * q, s: .45 + R() * .5, donker: '#3d7f3f', licht: '#a5cf5c', dicht: 100, blad: .42, trossen: [[0, .3, 0, .6], [.5, .15, .1, .42], [-.45, .1, 0, .45]] }); }
     const b = kruinen(L, st, rng(9)); scene.add(b); werpers.push(b); const o = new THREE.InstancedMesh(verf(cil(.09, .15, 1.6, 8).translate(0, .7, 0), '#8a6244'), T, 3), m4 = new THREE.Matrix4(); s2.forEach(([x, z, s], i) => o.setMatrixAt(i, m4.makeScale(s, s, s).setPosition(x, topH(x, z) - .1, z))); scene.add(o); werpers.push(o);
@@ -119,30 +121,40 @@ export default function maak(r3) {
   // --- waterval: drie gebogen lagen in een geul, over een richel, tot in de poel ---
   const schuimM = tekening(L, { kleur: '#ffffff', rand: .35, wolk: 0 }), voet = V(POEL.x + .42, beek[2].y, POEL.z - 1.1), SPN = 80, schuim = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), schuimM, SPN), sd = Array.from({ length: SPN }, () => ({ a: R() * 6.283, q: Math.sqrt(R()), s: .6 + R() * .7, f: R() })); schuim.frustumCulled = false; scene.add(schuim);
   {
-    const r0 = rand(GEUL), ri = V(Math.cos(GEUL), 0, Math.sin(GEUL)), zij = V(-ri.z, 0, ri.x), bron = V(TX, 0, TZ).addScaledVector(ri, r0 - .35), HT = TOP - .02, RICHEL = 6.2, eind = V(voet.x, voet.y - .1, voet.z);
-    // middellijn: vlak over de rand, dan een vrije val, een richel en opnieuw een val
-    const mid = f => { const o = V(), val = clamp((f - .04) / .96), y = f < .04 ? HT : lerp(HT, eind.y, val), uit = -.0 + Math.min(1.05, Math.sqrt(Math.max(0, HT - y)) * .55), t = (HT - y) / (HT - eind.y); o.copy(bron).addScaledVector(ri, f < .04 ? f / .04 * .3 : .3); const basis = o.clone().addScaledVector(ri, uit); o.copy(basis).lerp(eind, smooth(.25, 1, t) * .96 + .04 * t); const stap = smooth(RICHEL + .35, RICHEL - .5, y); o.addScaledVector(ri, stap * .32 * (1 - smooth(.7, 1, t))); o.y = y; return o; };
-    for (const [laag, wijd, uit] of [[0, 1, 0], [1, .74, .13], [2, .4, .24]]) {
-      const P = [], U = [], I = [], n = 90, m = 18; for (let i = 0; i <= n; i++) { const f = Math.pow(i / n, 1.15), c = mid(f), b = (.5 + .34 * f + .16 * smooth(RICHEL + .2, RICHEL - .8, c.y)) * wijd; for (let j = 0; j <= m; j++) { const u = j / m * 2 - 1, bol2 = Math.sqrt(1 - u * u * .96), golf = (noise(u * 3 + laag * 5, f * 5) - .5) * .16; const p = c.clone().addScaledVector(zij, u * b + (noise(f * 7 + laag * 3, 2) - .5) * .22 * wijd).addScaledVector(ri, uit * smooth(0, .1, f) + bol2 * .24 * smooth(0, .08, f) + golf); p.y += f < .06 ? .02 * laag : 0; P.push(p.x, p.y, p.z); U.push(u, HT - c.y, f); if (i < n && j < m) { const k = i * (m + 1) + j; I.push(k, k + 1, k + m + 1, k + 1, k + m + 2, k + m + 1); } } }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('s', new THREE.Float32BufferAttribute(U, 3)); g.setIndex(I); g.computeVertexNormals();
-      const o = voeg(g, new THREE.ShaderMaterial({ uniforms: { ...L, laag: { value: laag }, ri: { value: HT - RICHEL } }, side: THREE.DoubleSide, transparent: true, vertexShader: 'attribute vec3 s;varying vec3 v,n;varying float z;void main(){v=s;n=normal;vec4 m=viewMatrix*vec4(position,1.);z=-m.z;gl_Position=projectionMatrix*m;}',
-        fragmentShader: `varying vec3 v,n;varying float z;uniform float laag,ri;uniform vec3 zon;${STROOM}
-          // strengen: smalle, lange golven die versnellen naar beneden
-          float streng(vec2 p){float y=pow(p.y,.72)*2.2-uT*(1.55+laag*.25);p.x+=.16*sin(y*.9+laag*2.)+.1*n2(vec2(p.x*3.,y*.7));return n2(vec2(p.x*(5.+laag*1.5)+laag*7.,y*.75))*.62+n2(vec2(p.x*13.+laag*3.,y*1.6))*.38;}
-          void main(){float k=streng(v.xy),k2=streng(v.xy+vec2(.07,0.));float rand=1.-abs(v.x);float gat=smoothstep(laag*.17+.2,laag*.17+.36,k+rand*.6-.12);float a=smoothstep(0.,.22,rand+(k-.5)*.42)*mix(1.,gat,step(.5,laag)*.95+.0);if(a<.02)discard;
-          float reli=clamp(.5+(k2-k)*3.4,0.,1.);float schuim=smoothstep(.56,.74,k+.16*laag)*.85;
-          float val=v.y-ri;schuim=max(schuim,smoothstep(.0,.25,val)*smoothstep(1.5,.35,val+.6*k)*.95);schuim=max(schuim,smoothstep(.86,1.,v.z+.12*k));schuim=max(schuim,smoothstep(.55,.1,v.y)*.35);
-          float bol=.62+.38*sqrt(max(0.,1.-v.x*v.x));vec3 c=waterK(vec3(.10,.40,.58),vec3(.55,.84,.92),smoothstep(.2,.75,k)*.7+laag*.16,schuim);c*=bol*mix(.76,1.08,reli);
+    const HT = TOP - .13, RICHEL = 6.2, eind = V(voet.x, voet.y - .1, voet.z), DIEP = HT - eind.y, lip = V(TX, 0, TZ).addScaledVector(ri, LIP);
+    // middellijn na de rand: het water behoudt zijn vaart, buigt over de rand en valt dan steeds steiler, met een richel halverwege
+    const mid = y => { const d = HT - y, t = d / DIEP, o = lip.clone().addScaledVector(ri, Math.min(1.05, Math.sqrt(Math.max(0, d)) * .62)); o.lerp(eind, smooth(.25, 1, t) * .96 + .04 * t); o.addScaledVector(ri, smooth(RICHEL + .35, RICHEL - .5, y) * .32 * (1 - smooth(.7, 1, t))); o.y = y; return o; };
+    // Eén doorlopend vlies: eerst de beek over de top (negatieve afstand), daarna de val. De lagen 1 en 2 geven dikte.
+    for (const [laag, wijd, uit] of [[0, 1, 0], [1, .76, .12], [2, .42, .22]]) {
+      const P = [], U = [], I = [], m = 20, rij = []; if (!laag) bronPad.forEach((p, i) => { if (i === bronPad.length - 1) return; const f = i / (bronPad.length - 1), o = bronPad[Math.max(0, i - 1)], q = bronPad[i + 1], n = V(-(q.z - o.z), 0, q.x - o.x).normalize(); rij.push([V(p.x, lerp(topH(p.x, p.z) - .1, HT, smooth(.55, 1, f)), p.z), n, lerp(.14, .5, smooth(0, .8, f)), -(1 - f) * 6.6]); });
+      for (let i = 0; i <= 110; i++) { const d = DIEP * Math.pow(i / 110, 1.9), y = HT - d; rij.push([mid(y), zij, .5 + .3 * smooth(0, DIEP, d) + .16 * smooth(RICHEL + .2, RICHEL - .8, y), d]); }
+      rij.forEach(([c, n, b, d], i) => { for (let j = 0; j <= m; j++) { const u = j / m * 2 - 1, val = smooth(0, 1.2, d), p = c.clone().addScaledVector(n, u * b * wijd + (noise(d * .5 + laag * 3, 2) - .5) * .22 * wijd * val).addScaledVector(ri, (uit + Math.sqrt(1 - u * u * .96) * .24 + (noise(u * 3 + laag * 5, d * .35) - .5) * .16) * val); if (d <= 0) p.y += .03 * (1 - u * u); P.push(p.x, p.y, p.z); U.push(u, d, d / DIEP); if (i < rij.length - 1 && j < m) { const k = i * (m + 1) + j; I.push(k, k + 1, k + m + 1, k + 1, k + m + 2, k + m + 1); } } });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('s', new THREE.Float32BufferAttribute(U, 3)); g.setIndex(I);
+      const o = voeg(g, new THREE.ShaderMaterial({ uniforms: { ...L, laag: { value: laag }, ri: { value: HT - RICHEL } }, side: THREE.DoubleSide, transparent: true, vertexShader: 'attribute vec3 s;varying vec3 v;varying float z;void main(){v=s;vec4 m=viewMatrix*vec4(position,1.);z=-m.z;gl_Position=projectionMatrix*m;}',
+        fragmentShader: `varying vec3 v;varying float z;uniform float laag,ri;uniform vec3 zon;${STROOM}
+          // strengen: op de beek korte rimpels, voorbij de rand lange golven die versnellen naar beneden
+          float streng(vec2 p){float y=(p.y>0.?pow(p.y+.35,.72)*2.2-1.033:p.y*2.)-uT*(1.55+laag*.25);p.x+=.16*sin(y*.9+laag*2.)+.1*n2(vec2(p.x*3.,y*.7));return n2(vec2(p.x*(5.+laag*1.5)+laag*7.,y*.75))*.62+n2(vec2(p.x*13.+laag*3.,y*1.6))*.38;}
+          void main(){float k=streng(v.xy),k2=streng(v.xy+vec2(.07,0.)),val=smoothstep(-.15,1.3,v.y),rand=1.-abs(v.x);
+          float gat=smoothstep(laag*.17+.2,laag*.17+.36,k+rand*.6-.12);float a=smoothstep(0.,.22,rand+(k-.5)*.42)*mix(1.,gat*smoothstep(.05,1.1,v.y+k*.5),step(.5,laag));if(a<.02)discard;
+          float reli=mix(.62,clamp(.5+(k2-k)*3.4,0.,1.),val);float schuim=smoothstep(.56,.74,k+.16*laag)*.85*val;
+          // op de beek: een lichte oever en hier en daar een glinstering; op de rand een glad, glazig randje dat in strengen breekt
+          schuim=max(schuim,(1.-val)*max(smoothstep(.72,.8,k)*.7,smoothstep(.34,.08,rand+(k-.5)*.35)*.6));
+          float glas=smoothstep(-.55,.02,v.y)*smoothstep(.75,.05,v.y);
+          float r2=v.y-ri;schuim=max(schuim,smoothstep(.0,.25,r2)*smoothstep(1.5,.35,r2+.6*k)*.95);schuim=max(schuim,smoothstep(.86,1.,v.z+.12*k));
+          float bol=mix(1.,.62+.38*sqrt(max(0.,1.-v.x*v.x)),val);vec3 c=waterK(vec3(.10,.42,.58),vec3(.50,.84,.90),mix(.35+.4*smoothstep(.3,.7,k),smoothstep(.2,.75,k)*.7+laag*.16,val)+glas*.3,schuim);c*=bol*mix(.76,1.08,reli);
           gl_FragColor=vec4(mix(c,mistK,1.-exp(-pow(z*mistD,1.35))),a*(laag<.5?.97:.9));}` })); o.renderOrder = 1 + laag;
     }
-    { // bronbeekje over de top tot aan de rand
-      const P = [], U = [], D = [], I = []; bronPad.forEach((p, i) => { const q = bronPad[Math.min(40, i + 1)], o = bronPad[Math.max(0, i - 1)], n = V(q.z - o.z, 0, o.x - q.x).normalize(), b = lerp(.12, .5, smooth(0, .9, i / 40)); for (let j = 0; j <= 6; j++) { const u = j / 3 - 1, x = p.x + n.x * u * b, z = p.z + n.z * u * b; P.push(x, Math.max(topH(x, z), topH(p.x, p.z)) + .035, z); U.push(u * b, i * .11, .5); D.push(.32 * (1 - u * u)); if (i < 40 && j < 6) { const k = i * 7 + j; I.push(k, k + 7, k + 1, k + 1, k + 7, k + 8); } } });
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('s', new THREE.Float32BufferAttribute(U, 3)); g.setAttribute('diep', new THREE.Float32BufferAttribute(D, 1)); g.setIndex(I); voeg(g, beekM);
+    // rotsblokken: twee grote houden de rand vast, kleinere volgen de beek, een groep draagt de richel
+    const q = rng(71), kl = [], blok = (p, r, k) => kl.push(rots(r, q, k).translate(p.x, p.y, p.z)), bijLip = (s, d, y) => lip.clone().addScaledVector(zij, s).addScaledVector(ri, d).setY(HT + y);
+    for (const s of [-1, 1]) {
+      blok(bijLip(s * .92, -.18, .02), .52, '#a58e7c'); blok(bijLip(s * .8, .16, -.34), .36, '#8f7f78'); blok(bijLip(s * 1.42, -.1, -.1), .4, '#b39c86'); blok(bijLip(s * .74, -.75, .04), .24, '#b9a48e'); blok(bijLip(s * 1.12, .12, -.75), .42, '#98877c');
+      for (let i = 6; i < 38; i += 4) { const p = bronPad[i], o = bronPad[i + 1], n = V(-(o.z - p.z), 0, o.x - p.x).normalize(), d = s * (.34 + .3 * i / 38 + q() * .12); if (q() < .8) blok(V(p.x + n.x * d, topH(p.x, p.z) - .03, p.z + n.z * d), .1 + q() * .11, ['#a79b9a', '#b9a893'][i % 2]); }
+      const p = mid(RICHEL); for (const [d, z, y, k] of [[.74, .55, -.35, .52], [1.15, .8, -.5, .5], [1, .7, .12, .32]]) blok(p.clone().addScaledVector(zij, s * d).addScaledVector(ri, -z).setY(RICHEL + y), k, '#a08a7c');
     }
-    // keien aan de rand en op de richel
-    const kl = [], kei = (p, r, k = '#a79b9a') => kl.push(verf(bol(r, 20, 14).scale(1.2, .75, 1).translate(p.x, p.y, p.z), (c, x, y) => c.set(k).lerp(C('#6f9a45'), smooth(p.y + r * .2, p.y + r * .6, y) * .7)));
-    for (const s of [-1, 1]) { kei(bron.clone().addScaledVector(zij, s * .72).addScaledVector(ri, .22).setY(HT + .06), .3); kei(bron.clone().addScaledVector(zij, s * .8).addScaledVector(ri, -.35).setY(HT + .06), .22, '#b9a893'); const p = mid(clamp((HT - RICHEL) / (HT - eind.y))); for (const [d, q, y, k] of [[.72, .5, -.3, .5], [1.08, .72, -.42, .46], [.95, .62, .12, .3]]) kei(p.clone().addScaledVector(zij, s * d).addScaledVector(ri, -q).setY(RICHEL + y), k, '#a08a7c'); }
-    const p = mid((HT - RICHEL) / (HT - eind.y)); kei(p.addScaledVector(ri, -.42).setY(RICHEL - .5), .62, '#7d7f8c'); werpers.push(voeg(voegSamen(kl), T));
+    blok(mid(RICHEL).addScaledVector(ri, -.45).setY(RICHEL - .5), .62, '#7d7f8c'); blok(bijLip(.06, -.02, -.3), .3, '#6f7680');
+    werpers.push(voeg(voegSamen(kl), T));
+    // varens en struikjes die over de rand hangen
+    const gr = kruinen(L, [[-1.5, .02, -.05, .34], [1.75, 0, .05, .3], [-1.05, .2, -.62, .24], [1.28, .22, -.7, .26], [-1.95, -.1, -.3, .3]].map(([a, b, y, s]) => { const p = bijLip(a, b, y); return { x: p.x, y: p.y, z: p.z, s, donker: '#3d7f3f', licht: '#a5cf5c', dicht: 130, blad: .5, trossen: [[0, .35, 0, .7], [.6, .15, .15, .5], [-.55, .1, .1, .52], [.1, -.35, .3, .4]] }; }), rng(15)); scene.add(gr); werpers.push(gr);
   }
   // fijne nevel boven de poel
   const nevel = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return Array.from({ length: 5 }, (_, i) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); o.i = i; scene.add(o); return o; }); })();

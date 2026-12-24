@@ -1,4 +1,4 @@
-// 1e graad. Prentenboekweide: bijen vullen de honingpot terwijl de tijd verstrijkt.
+// 1e leerjaar. Prentenboekweide: bijen vullen de honingpot terwijl de tijd verstrijkt.
 import * as THREE from 'three';
 import { V, C, RUIS, rng, clamp, lerp, smooth, noise, fbm, verf, voegSamen } from '../kern/hulp.js';
 import { bakSchaduw, maakLicht, tekening, lucht, veldU, grond, gras, kruinen, trossen } from '../kern/natuur.js';

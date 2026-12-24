@@ -56,7 +56,7 @@ async function kies(id) {
 for (const w of werelden) {
   const k = document.createElement('button');
   k.className = 'kaart'; k.dataset.id = w.id;
-  k.innerHTML = `<img alt="" src="${beeldVan(w.id)}"><div><span>${w.graad}, ${w.leeftijd}</span><b>${w.naam}</b><span>${w.zin}</span></div>`;
+  k.innerHTML = `<img alt="" src="${beeldVan(w.id)}"><div><span>${w.graad}</span><b>${w.naam}</b><span>${w.zin}</span></div>`;
   k.onclick = () => { sluit(); if (w.id !== info?.id) kies(w.id); };
   $('kaarten').append(k);
 }

@@ -1,4 +1,4 @@
-// 3e graad. Geïllustreerde ruimtereis: een raket vliegt van Neptunus langs alle planeten naar huis en landt op aarde.
+// 6e leerjaar. Geïllustreerde ruimtereis: een raket vliegt van Neptunus langs alle planeten naar huis en landt op aarde.
 import * as THREE from 'three';
 import { V, C, RUIS, rng, clamp, lerp, smooth, noise, fbm, verf, voegSamen } from '../kern/hulp.js';
 import { bakSchaduw, gras, grond, kruinen, lucht, maakLicht, tekening, trossen, dennentros, veldU } from '../kern/natuur.js';
