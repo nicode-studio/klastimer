@@ -1,7 +1,7 @@
 // 1e graad. Prentenboekweide: bijen vullen de honingpot terwijl de tijd verstrijkt.
 import * as THREE from 'three';
 import { V, C, RUIS, rng, clamp, lerp, smooth, noise, fbm, verf, voegSamen } from '../kern/hulp.js';
-import { maakLicht, tekening, lucht, veldU, grond, gras, kruinen, trossen } from '../kern/natuur.js';
+import { bakSchaduw, maakLicht, tekening, lucht, veldU, grond, gras, kruinen, trossen } from '../kern/natuur.js';
 
 const bol = (r, a = 24, b = 18) => new THREE.SphereGeometry(r, a, b);
 const cil = (a, b, h, n = 24, s = 1) => new THREE.CylinderGeometry(a, b, h, n, s);
@@ -18,21 +18,29 @@ function tak(punten, r0, r1, n = 26, m = 12) {
   return verf(g, (k, x, y, z) => k.set('#7b5238').lerp(C('#a9794f'), noise(Math.atan2(z, x) * 4 + x * 5, y * 1.4)));
 }
 
-function huisje(dak, muur = '#fff3dd') {
-  const l = [], v = (g, k, x, y, z) => l.push(verf(g.translate(x, y, z), k));
-  const s = new THREE.Shape([[-.8, 0], [.8, 0], [.8, 1], [0, 2], [-.8, 1]].map(p => new THREE.Vector2(...p)));
-  v(new THREE.ExtrudeGeometry(s, { depth: 2, bevelEnabled: false }).rotateY(Math.PI / 2), muur, -1, 0, 0);
-  for (const q of [-1, 1]) { // dakvlakken met rijen pannen
-    for (let i = 0; i < 6; i++) {
-      const t = (i + .5) / 6, g = doos(2.34, .07, .3); g.rotateX(q * (.896 + .1));
-      v(g, c => c.set(dak).multiplyScalar(.9 + (i % 2) * .16), 0, 2.1 - t * 1.32, q * t * 1.05);
-    }
+function huisje(dak, muur = '#fff1d8', zaad = 1) {
+  const l = [], R = rng(zaad), v = (g, k, x = 0, y = 0, z = 0) => l.push(verf(g.translate(x, y, z), k)), kd = C(dak), balk = '#8a5a3c';
+  // gevel met een dak dat onderaan zwierig uitloopt
+  const hoogte = z => 2.32 - 1.62 * Math.pow(Math.min(1.3, Math.abs(z)) / 1.12, .82) + .16 * smooth(.85, 1.3, Math.abs(z));
+  const s = new THREE.Shape(); s.moveTo(-.86, 0); s.lineTo(.86, 0); for (let i = 0; i <= 16; i++) { const z = .86 - i / 16 * 1.72; s.lineTo(z, hoogte(z) - .06); } s.closePath();
+  v(new THREE.ExtrudeGeometry(s, { depth: 2.1, bevelEnabled: false }).rotateY(Math.PI / 2), (c, x, y) => c.set(muur).lerp(C('#e2c9a2'), smooth(.45, 0, y) * .6 + noise(x * 3, y * 3) * .14), -1.05);
+  v(doos(2.2, .16, 1.82), (c, x, y, z) => c.set('#b9ab98').lerp(C('#8f8374'), noise(x * 6, z * 6)), 0, .07, 0);
+  for (const q of [-1, 1]) for (let i = 0; i < 11; i++) { // rijen dakpannen
+    const z0 = i / 11 * 1.24 + .02, z1 = z0 + .19, y0 = hoogte(z0), y1 = hoogte(z1), a = Math.atan2(y0 - y1, z1 - z0);
+    for (let j = 0; j < 15; j++) { const g = new THREE.SphereGeometry(.105, 7, 5).scale(.92, .3, 1.5); g.rotateX(q * (a - .1)); const f = .78 + R() * .34, warm = R() * .16;
+      v(g, c => c.copy(kd).multiplyScalar(f).lerp(C('#f0b27a'), warm), -1.18 + (j + (i % 2) * .5) * .163, (y0 + y1) / 2 + .045, q * (z0 + z1) / 2); }
   }
-  v(cil(.05, .05, 2.36, 10).rotateZ(Math.PI / 2), c => c.set(dak).multiplyScalar(.8), 0, 2.13, 0);
-  v(doos(.3, .8, .3), '#c98a68', .55, 1.98, -.3); v(doos(.38, .08, .38), '#fff3dd', .55, 2.4, -.3);
-  v(doos(.42, .8, .06), '#4a8f96', 0, .4, .8); v(cil(.21, .21, .06, 20, 1).rotateX(Math.PI / 2), '#4a8f96', 0, .8, .8);
-  v(bol(.03, 8, 6), '#ffe08a', .12, .42, .85);
-  for (const x of [-.62, .62]) { v(doos(.4, .46, .04), '#ffffff', x, .66, .8); v(doos(.3, .36, .05), '#ffd98a', x, .66, .8); v(doos(.03, .36, .07), '#ffffff', x, .66, .8); v(doos(.3, .03, .07), '#ffffff', x, .66, .8); v(doos(.46, .1, .14), '#b3704c', x, .39, .87); for (let i = 0; i < 4; i++) v(bol(.055, 8, 6), ['#ff7f8a', '#ffc94d', '#ffffff', '#ff9fc0'][i], x - .16 + i * .11, .48, .88); }
+  { const p = [], n = 20; for (let i = 0; i <= n; i++) { const z = -1.28 + i / n * 2.56; p.push([z, hoogte(z) + .02]); } for (let i = 0; i < n; i++) { const [za, ya] = p[i], [zb, yb] = p[i + 1], g = doos(2.4, .05, Math.hypot(zb - za, yb - ya) + .02); g.rotateX(-Math.atan2(yb - ya, zb - za)); v(g, c => c.copy(kd).multiplyScalar(.62), 0, (ya + yb) / 2 - .02, (za + zb) / 2); } }
+  for (let j = 0; j < 13; j++) v(bol(.1, 9, 6).scale(1.25, .7, .8), c => c.copy(kd).multiplyScalar(.95), -1.14 + j * .19, 2.36, 0);
+  v(doos(.34, .95, .34), (c, x, y, z) => c.set('#c58663').lerp(C('#96573f'), noise(x * 22, y * 13 + z * 9)), .6, 2.02, -.34); v(doos(.42, .09, .42), '#f1e2c8', .6, 2.52, -.34); for (const x of [-.08, .08]) v(cil(.06, .07, .16, 10), '#a4553c', .6 + x, 2.62, -.34);
+  // vakwerk op de zijgevels
+  for (const x of [-1.07, 1.07]) { v(doos(.05, .09, 1.6), balk, x, .95, 0); v(doos(.05, 1.9, .09), balk, x, 1.0, 0); for (const q of [-1, 1]) { const g = doos(.05, .8, .07); g.rotateX(q * .6); v(g, balk, x, 1.36, q * .3); v(doos(.05, .95, .09), balk, x, .5, q * .8); } }
+  for (const x of [-1.02, 1.02]) v(doos(.1, .86, .06), balk, x, .5, .87);
+  // deur met luifel en trapje
+  v(doos(.5, .8, .05), '#e9d3ae', 0, .5, .87); v(doos(.4, .72, .07), '#3f8790', 0, .48, .88); for (const x of [-.1, .1]) v(doos(.012, .7, .08), '#2f6a72', x, .48, .882); v(bol(.028, 8, 6), '#ffd977', .13, .48, .93); v(cil(.09, .09, .08, 18).rotateX(Math.PI / 2), '#ffdf9a', 0, .68, .885);
+  v(doos(.66, .09, .3), '#c9bba6', 0, .06, 1.05); v(doos(.5, .09, .2), '#d8cbb6', 0, .12, 1.0);
+  for (const x of [-.66, .66]) { v(doos(.42, .44, .05), '#fffaf0', x, .6, .865); v(doos(.33, .35, .06), '#ffd58a', x, .6, .868); v(doos(.03, .35, .08), '#fffaf0', x, .6, .868); v(doos(.33, .03, .08), '#fffaf0', x, .62, .868); for (const q of [-1, 1]) v(doos(.13, .46, .04), '#4a9aa0', x + q * .285, .6, .88);
+    v(doos(.5, .11, .15), '#a9683f', x, .33, .94); for (let i = 0; i < 11; i++) v(bol(.045 + R() * .02, 7, 5), ['#ff6f83', '#ffd24f', '#ffffff', '#ff9ec2', '#5fa04a', '#5fa04a'][R() * 6 | 0], x - .21 + i * .042, .41 + R() * .05, .93 + R() * .06); }
   return voegSamen(l);
 }
 
@@ -46,9 +54,10 @@ function schaap() {
   return [voegSamen(l), voegSamen(kop)];
 }
 
-export default function maak() {
+export default function maak(r3) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, .3, 500), R = rng(21);
-  const L = maakLicht({ zon: V(-.62, .6, .38), zonK: '#ffe9bd', hemelK: '#8fb4e6', grondK: '#6f9444', mistK: '#c3dfec', mistD: .0112 });
+  const L = maakLicht({ zon: V(-.66, .52, .42), zonK: '#ffe2a8', hemelK: '#86aeea', grondK: '#6f9444', mistK: '#b9dcf0', mistD: .0088 });
+  L.zonK.value.multiplyScalar(1.16);
   const voeg = (g, m, x = 0, y = 0, z = 0, ouder = scene) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); ouder.add(o); return o; };
   const T = tekening(L), beek = x => x;
 
@@ -68,7 +77,7 @@ export default function maak() {
     if (bos.some(b => Math.hypot(b.x - x, b.z - z) < 2)) continue;
     bos.push({ x, z });
   }
-  bos.push({ x: -8.2, z: -10.2 }, { x: -13.4, z: -13 }, { x: 11.8, z: -11 }, { x: 4.6, z: -20 }, { x: 14.8, z: -15 });
+  bos.push({ x: -12.2, z: -9.4 }, { x: -13.4, z: -13 }, { x: 11.8, z: -11 }, { x: 4.6, z: -20 }, { x: 14.8, z: -15 });
   const vlekken = [[-.0 + .55, -.5, 1.75, .62], [boom[0] + .3, boom[1] - .6, 3.7, .5], ...huizen.map(([x, z, s]) => [x + .9, z - .5, 2.1 * s, .55])];
   const veld = veldU({ g1: '#5c9c3c', g2: '#8cc04a', g3: '#cfd267', vlekken });
   scene.add(lucht(L, { boven: '#4a9be0', midden: '#9fd5f2', horizon: '#fff1cf', dekking: .5 }));
@@ -91,10 +100,11 @@ export default function maak() {
 
   // --- bomen, huisjes, schapen ---
   const palet = [['#3f7d3c', '#93c455'], ['#4a8a45', '#a9d060'], ['#5d8f3c', '#c3cf5c'], ['#3a7350', '#83bd69']];
-  scene.add(kruinen(L, bos.map((b, i) => { const s = 1.05 + R() * .75, [donker, licht] = palet[i % 4]; b.s = s; return { ...b, y: h(b.x, b.z) - .15, donker, licht, trossen: trossen(R, 1.05), dicht: b.z > -18 ? 60 : 32, blad: b.z > -18 ? .34 : .46 }; })));
+  const bosK = kruinen(L, bos.map((b, i) => { const s = 1.05 + R() * .75, [donker, licht] = palet[i % 4]; b.s = s; return { ...b, y: h(b.x, b.z) - .15, donker, licht, trossen: trossen(R, 1.05), dicht: b.z > -18 ? 105 : 34, blad: b.z > -18 ? .27 : .46 }; })); scene.add(bosK);
   { const o = new THREE.InstancedMesh(verf(cil(.09, .17, 1.7, 9).translate(0, .75, 0), '#8a6244'), T, bos.length), m = new THREE.Matrix4(); bos.forEach((b, i) => o.setMatrixAt(i, m.makeScale(b.s, b.s, b.s).setPosition(b.x, h(b.x, b.z) - .1, b.z))); o.frustumCulled = false; scene.add(o); }
-  for (const [x, z, s, r, dak] of huizen) { const o = voeg(huisje(dak), T, x, h(x, z) - .06, z); o.scale.setScalar(s); o.rotation.y = r; }
-  const [lijf, kop] = schaap(), schapen = [[-7.4, -6.6, .8, .5], [-6.1, -7.6, .72, 2.6], [8.2, -9.6, .85, 3.5], [9.8, -8.6, .7, .3]].map(([x, z, s, r]) => { const g = new THREE.Group(); g.position.set(x, h(x, z), z); g.scale.setScalar(s * 1.15); g.rotation.y = r; scene.add(g); voeg(lijf, T, 0, 0, 0, g); g.kop = voeg(kop, T, .46, .66, 0, g); return g; });
+  const werpers = [], hz = [];
+  for (const [x, z, s, r, dak] of huizen) { const o = voeg(huisje(dak, undefined, x * 7 | 0), T, x, h(x, z) - .06, z); o.scale.setScalar(s); o.rotation.y = r; werpers.push(o); for (const q of [-1.35, 1.3]) hz.push([x + q * Math.cos(r) * s + Math.sin(r) * .9 * s, z - q * Math.sin(r) * s + Math.cos(r) * .75 * s, .3 * s + R() * .1]); }
+  const [lijf, kop] = schaap(), schapen = [[-7.4, -6.6, .8, .5], [-6.1, -7.6, .72, 2.6], [8.2, -9.6, .85, 3.5], [9.8, -8.6, .7, .3]].map(([x, z, s, r]) => { const g = new THREE.Group(); g.position.set(x, h(x, z), z); g.scale.setScalar(s * 1.15); g.rotation.y = r; scene.add(g); werpers.push(g); voeg(lijf, T, 0, 0, 0, g); g.kop = voeg(kop, T, .46, .66, 0, g); return g; });
 
   // --- grote boom met de bijenkorf ---
   const [bx, bz] = boom, by = h(bx, bz);
@@ -102,10 +112,10 @@ export default function maak() {
     tak([[bx + .1, by - .3, bz], [bx - .05, by + 1.6, bz], [bx + .15, by + 3.4, bz], [bx + .1, by + 5.4, bz - .1]], .46, .2),
     tak([[bx, by + 2.9, bz], [bx - 1.5, by + 4.3, bz + .5], [2, 5.15, -.55], [.0, 5.12, 0], [-.55, 5.25, .05]], .27, .05),
     tak([[bx, by + 3.4, bz], [bx + 1.3, by + 4.7, bz + .3], [bx + 2.4, by + 5.4, bz]], .22, .06)]);
-  voeg(stam, tekening(L, { rand: .15 }));
+  werpers.push(voeg(stam, tekening(L, { rand: .15 })));
   const kruin = [[bx, 6.4, bz, 1.7], [bx - 1.6, 6.3, bz + .3, 1.25], [bx + 1.7, 6.1, bz, 1.35], [bx + .3, 7.5, bz - .3, 1.5], [bx - 2.7, 6.15, bz + .5, .85], [bx + 2.7, 5.4, bz + .2, .9], [bx + .9, 5.3, bz + .8, .8], [-.62, 5.45, .05, .3], [1.2, 5.55, -.3, .42]];
-  scene.add(kruinen(L, [{ x: 0, y: 0, z: 0, s: 1, donker: '#3f8a3a', licht: '#b4d65a', dicht: 105, blad: .36, trossen: kruin }], rng(12)));
-  const korf = new THREE.Group(); korf.position.set(0, 5.08, 0); scene.add(korf);
+  const grote = kruinen(L, [{ x: 0, y: 0, z: 0, s: 1, donker: '#2f7d38', licht: '#b9d957', dicht: 210, blad: .26, trossen: kruin }], rng(12)); scene.add(grote);
+  const korf = new THREE.Group(); werpers.push(korf); korf.position.set(0, 5.08, 0); scene.add(korf);
   {
     const l = [verf(cil(.02, .02, .3, 8).translate(0, -.12, 0), '#d9b26b')];
     for (let i = 0; i < 9; i++) { const f = i / 8, r = .5 * Math.sqrt(1 - Math.pow(1 - f * .95, 2.6)) * (1 - .22 * smooth(.7, 1, f)) + .06; l.push(verf(new THREE.TorusGeometry(r, .075, 12, 40).rotateX(Math.PI / 2).translate(0, -.3 - f * .84, 0), (c, x, y, z) => c.set('#e0a63f').lerp(C('#ffd886'), noise(Math.atan2(z, x) * 12, y * 7)))); }
@@ -113,12 +123,23 @@ export default function maak() {
     voeg(voegSamen(l), tekening(L, { rand: .35 }), 0, 0, 0, korf);
   }
 
+  // --- struiken, hek langs het pad en hoge bloemen vooraan ---
+  {
+    const st = hz.map(([x, z, s], i) => ({ x, y: h(x, z) - .1, z, s, donker: ['#3d7f3f', '#5b8f3a'][i % 2], licht: ['#9ccc5a', '#cfd968'][i % 2], dicht: 150, blad: .5, trossen: [[0, .5, 0, .8], [.8, .3, .1, .6], [-.7, .35, .1, .65]] }));
+    for (const [x, z, s] of [[-9.4, -4.6, .75], [-8.3, -3.9, .5], [9.6, -5.4, .8], [7.6, -4.2, .5], [-12, -8, 1], [12.4, -7, .9], [-2.2, -14.5, .5], [3.6, -13, .7], [6.4, -15, .8]]) st.push({ x, y: h(x, z) - .1, z, s, donker: '#3a7d41', licht: '#a5d05c', dicht: 130, blad: .4, trossen: [[0, .6, 0, .95], [.95, .4, .2, .7], [-.9, .42, 0, .72], [.3, 1.05, -.2, .6]] });
+    const o = kruinen(L, st, rng(44)); scene.add(o); werpers.push(o);
+    const l = [], pad = z => padX(z) - 1.05, zz = []; for (let i = 0; i < 9; i++) zz.push(-4.4 - i * 1.15);
+    zz.forEach((z, i) => { const x = pad(z), y = h(x, z), g = cil(.055, .065, .82, 8); g.rotateZ((R() - .5) * .14); l.push(verf(g.translate(x, y + .34, z), (c, a, b) => c.set('#b08a63').lerp(C('#8a6746'), noise(a * 9, b * 9)))); l.push(verf(new THREE.ConeGeometry(.058, .09, 8).translate(x, y + .79, z), '#c9a57c'));
+      if (i) { const xa = pad(zz[i - 1]), za = zz[i - 1], ya = h(xa, za); for (const q of [.28, .56]) { const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(xa, ya + q, za), V((xa + x) / 2, (ya + y) / 2 + q - .03, (za + z) / 2), V(x, y + q, z)]), 4, .032, 6); l.push(verf(g, '#a98158')); } } });
+    werpers.push(voeg(voegSamen(l), T));
+  }
+
   // --- boomstronk en honingpot ---
   const y0 = h(0, 0) - .1, SH = .62;
   {
     const s = cil(1.32, 1.5, SH + .2, 48, 4); const p = s.attributes.position;
     for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), f = 1 + (noise(Math.cos(a) * 4 + 9, Math.sin(a) * 4 + 9) - .5) * .13 + .1 * smooth(.1, -.4, p.getY(i)) * Math.sin(a * 6); p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f); } s.computeVertexNormals();
-    voeg(verf(s, (c, x, y, z, n) => { const r = Math.hypot(x, z); if (n > .9) c.set('#e9c48e').lerp(C('#c89557'), .5 + .5 * Math.sin(r * 30 + noise(x * 3, z * 3) * 4) > .7 ? .6 : 0); else c.set('#7d5338').lerp(C('#a87850'), noise(Math.atan2(z, x) * 9, y * 1.5)); }), T, 0, y0 + SH / 2, 0);
+    const stronk = voeg(verf(s, (c, x, y, z, n) => { const r = Math.hypot(x, z); if (n > .9) c.set('#e9c48e').lerp(C('#c89557'), .5 + .5 * Math.sin(r * 30 + noise(x * 3, z * 3) * 4) > .7 ? .6 : 0); else c.set('#7d5338').lerp(C('#a87850'), noise(Math.atan2(z, x) * 9, y * 1.5)); }), T, 0, y0 + SH / 2, 0); werpers.push(stronk);
     const ring = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 512, height: 512 })), g = ring.image.getContext('2d');
     g.fillStyle = '#edca94'; g.fillRect(0, 0, 512, 512); g.lineWidth = 3; for (let r = 8; r < 250; r += 11) { g.strokeStyle = r > 232 ? '#8a5a38' : `rgba(176,118,62,${.35 + .25 * Math.sin(r)})`; g.beginPath(); for (let a = 0; a <= 6.3; a += .1) { const q = r * (1 + .05 * (noise(Math.cos(a) * 2 + 5, Math.sin(a) * 2 + 5) - .5)); g.lineTo(256 + Math.cos(a) * q, 256 + Math.sin(a) * q); } g.stroke(); }
     ring.colorSpace = THREE.SRGBColorSpace; voeg(new THREE.CircleGeometry(1.29, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: ring, color: '#e8dcc4' }), 0, y0 + SH + .105, 0);
@@ -148,11 +169,11 @@ export default function maak() {
       fragmentShader: 'varying vec3 n,w;uniform vec3 zon;void main(){vec3 v=normalize(cameraPosition-w),m=normalize(n);vec3 c=mix(vec3(1.,.5,.04),vec3(1.,.8,.32),pow(1.-abs(dot(m,v)),1.5));c+=vec3(1.,.9,.6)*pow(max(dot(m,normalize(zon+v)),0.),30.)*.8;gl_FragColor=vec4(c,1.);}' }));
   }
   { // glas
-    const G = binnen => new THREE.ShaderMaterial({ uniforms: L, transparent: true, depthWrite: false, side: binnen ? THREE.BackSide : THREE.FrontSide,
+    const G = binnen => new THREE.ShaderMaterial({ uniforms: L, transparent: true, depthWrite: !binnen, side: binnen ? THREE.BackSide : THREE.FrontSide,
       vertexShader: 'varying vec3 n,w,q;void main(){q=position;n=normalize(mat3(modelMatrix)*normal);vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
       fragmentShader: `varying vec3 n,w,q;uniform vec3 zon,hemelK;void main(){vec3 v=normalize(cameraPosition-w),m=normalize(n)*(gl_FrontFacing?1.:-1.);float f=pow(1.-max(dot(m,v),0.),2.4);
         vec3 r=reflect(-v,m);float raam=smoothstep(.0,.03,.17-abs(r.x+.62))*smoothstep(0.,.04,.36-abs(r.y-.32))*step(0.,r.z)*(1.-smoothstep(.02,.0,abs(r.x+.62))*.8)*(1.-smoothstep(.02,.0,abs(r.y-.32))*.8);
-        float s=pow(max(dot(m,normalize(zon+v)),0.),90.);float a=${binnen ? '.05+f*.25' : '.06+f*.5+raam*.42+s*.8'};vec3 c=mix(vec3(.86,.96,1.),vec3(1.12),raam+s);gl_FragColor=vec4(c,clamp(a,0.,.95));}` });
+        float s=pow(max(dot(m,normalize(zon+v)),0.),90.);float a=${binnen ? '.03+f*.3' : '.03+f*.62+raam*.5+s*.85'};vec3 c=mix(vec3(.8,.95,.98),vec3(1.2),raam+s);gl_FragColor=vec4(c,clamp(a,0.,.95));}` });
     const p = curve.getPoints(90).map(v => new THREE.Vector2(v.x, v.y)), g = new THREE.LatheGeometry(p, 80);
     const a = voeg(g, G(true), 0, 0, 0, pot), b = voeg(g, G(false), 0, 0, 0, pot), c = voeg(new THREE.TorusGeometry(.83, .06, 14, 64).rotateX(Math.PI / 2), G(false), 0, HP - .02, 0, pot);
     a.renderOrder = 2; b.renderOrder = c.renderOrder = 5;
@@ -162,14 +183,14 @@ export default function maak() {
     k.save(); k.translate(256, 158); k.rotate(-.12); k.fillStyle = 'rgba(180,215,235,.95)'; k.strokeStyle = '#4d3726'; k.lineWidth = 7; for (const [x, r] of [[-26, -.5], [30, .4]]) { k.save(); k.translate(x, -58); k.rotate(r); k.beginPath(); k.ellipse(0, 0, 30, 46, 0, 0, 7); k.fill(); k.stroke(); k.restore(); }
     k.beginPath(); k.ellipse(0, 12, 92, 58, 0, 0, 7); k.fillStyle = '#ffc53d'; k.fill(); k.save(); k.clip(); k.fillStyle = '#4d3726'; k.fillRect(-30, -60, 24, 140); k.fillRect(18, -60, 24, 140); k.restore(); k.stroke(); k.fillStyle = '#4d3726'; k.beginPath(); k.arc(-62, 0, 8, 0, 7); k.fill(); k.beginPath(); k.arc(-58, 18, 13, .2, 2.4); k.stroke(); k.restore();
     const t = new THREE.CanvasTexture(e); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    const et = voeg(new THREE.CylinderGeometry(RP + .012, RP + .012, .74, 40, 1, true, -.62, 1.24), new THREE.MeshBasicMaterial({ map: t, transparent: true, color: '#f4ece0' }), 0, .82, 0, pot); et.renderOrder = 6; et.rotation.y = .28;
+    const et = voeg(new THREE.CylinderGeometry(RP + .035, RP + .035, .74, 40, 1, true, -.62, 1.24), new THREE.MeshBasicMaterial({ map: t, transparent: true, color: '#f4ece0' }), 0, .82, 0, pot); et.renderOrder = 6; et.rotation.y = .28;
     const touw = voegSamen([0, 1, 2].map(i => verf(new THREE.TorusGeometry(.885 - i * .012, .03, 8, 60).rotateX(Math.PI / 2).translate(0, 2.3 + i * .05, 0), '#d8a860')));
     voeg(touw, T, 0, 0, 0, pot).renderOrder = 6;
   }
 
   // --- bijen ---
   const lijfG = voegSamen([verf(bol(.13, 18, 14).scale(1.35, 1, 1), (c, x) => c.set(x < -.02 && x > -.075 || x > .035 && x < .09 ? '#4a3020' : '#ffc233')), verf(bol(.088, 14, 10).translate(.19, .015, 0), '#4a3020'), verf(bol(.02, 8, 6).translate(.25, .05, .045), '#ffffff'), verf(bol(.02, 8, 6).translate(.25, .05, -.045), '#ffffff')]);
-  const vM = new THREE.MeshBasicMaterial({ color: '#f2fbff', transparent: true, opacity: .62, side: THREE.DoubleSide, depthWrite: false }), vG = new THREE.CircleGeometry(.12, 16).scale(.72, 1.1, 1).translate(0, .11, 0);
+  const vM = new THREE.MeshBasicMaterial({ color: '#f2fbff', transparent: true, opacity: .62, side: THREE.DoubleSide }), vG = new THREE.CircleGeometry(.12, 16).scale(.72, 1.1, 1).translate(0, .11, 0);
   const bijen = Array.from({ length: 13 }, (_, i) => { const g = new THREE.Group(); scene.add(g); voeg(lijfG, tekening(L, { rand: .5, wolk: 0 }), 0, 0, 0, g); const w = [-1, 1].map(s => { const o = voeg(vG, vM, -.02, .08, s * .03, g); o.s = s; return o; }); g.scale.setScalar(i < 9 ? .62 + R() * .22 : 1.05);
     return { g, w, a: R() * 6.28, f: .05 + R() * .04, bl: [(R() * 2 - 1) * 4.6, 0, 1.5 + R() * 3.6], v: R() * 6.28, vorig: V(0, 0, 0) }; });
   for (const b of bijen) b.bl[1] = h(b.bl[0], b.bl[2]) + .55;
@@ -188,9 +209,12 @@ export default function maak() {
   const rookM = new THREE.ShaderMaterial({ uniforms: L, transparent: true, depthWrite: false, vertexShader: 'uniform float uT;varying vec2 u;varying float a;void main(){u=uv-.5;float f=fract(uT*.07+instanceMatrix[3].w*0.+float(gl_InstanceID)*.2);a=smoothstep(0.,.12,f)*(1.-f);vec4 c=instanceMatrix*vec4(0.,0.,0.,1.);c.y+=f*3.2;c.x+=f*f*2.2+sin(uT*.6+f*6.)*.12;vec4 m=viewMatrix*c;m.xy+=position.xy*(.35+f*1.5);gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 u;varying float a;void main(){gl_FragColor=vec4(1.,.98,.95,smoothstep(.5,.1,length(u))*a*.6);}' });
   huizen.slice(0, 3).forEach(([x, z, s, r]) => { const o = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), rookM, 5), m = new THREE.Matrix4(), px = x + (.55 * Math.cos(r) - .3 * Math.sin(r)) * s, pz = z + (-.55 * Math.sin(r) - .3 * Math.cos(r)) * s; for (let i = 0; i < 5; i++) o.setMatrixAt(i, m.makeTranslation(px, h(x, z) + 2.5 * s, pz)); o.frustumCulled = false; scene.add(o); });
 
+  werpers.push(bosK, grote, ...scene.children.filter(q => q.isInstancedMesh && q.material === T));
+  scene.updateMatrixWorld(true); bakSchaduw(r3, scene, L, werpers);
+
   const o = V(), kijk = V(); let dv = 11;
   return {
-    scene, camera, sfeer: 480, gloed: .16, drempel: 1.02, vignet: .2, diepte: .16, opzij: .11, omlaag: .05,
+    scene, camera, gloed: .16, drempel: 1.02, vignet: .2, diepte: .16, warm: .55, scherpte: { op: 11.2, voor: 5.5, achter: 34, marge: 5, straal: .0085 }, opzij: .11, omlaag: .05,
     status: () => '',
     maat(a) { camera.fov = a < 1 ? 47 : 36; dv = a < 1 ? lerp(12.6, 10.6, smooth(.45, 1, a)) : 10.8; },
     zet(p, t, klaar) {

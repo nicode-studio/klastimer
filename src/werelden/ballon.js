@@ -14,7 +14,10 @@ export default function maak() {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(34, 1, .3, 900), R = rng(31);
   const U = { uT: { value: 0 }, zonP: { value: V(-.34, .16, -1).normalize() } };
   for (const k of SLEUTELS) U[k] = { value: PAL[0][k].clone() };
-  const KOP = `uniform float uT;uniform vec3 zonP,${SLEUTELS.join(',')};${RUIS}`;
+  const KOP = `uniform float uT;uniform vec3 zonP,${SLEUTELS.join(',')};${RUIS}
+    // hoekige ruis: rechte lijnstukken zoals in een zeefdruk
+    float l1(float x,float z){float i=floor(x);return mix(h21(vec2(i,z)),h21(vec2(i+1.,z)),fract(x));}
+    float lf(float x,float z){return l1(x,z)*.6+l1(x*2.7,z+3.)*.28+l1(x*6.1,z+7.)*.12-.5;}`;
   const HEMEL = `vec3 hemel(vec3 d){float y=max(d.y,0.);vec3 c=mix(horizon,midden,smoothstep(0.,.2,y));c=mix(c,boven,smoothstep(.12,.6,y));float s=max(dot(d,zonP),0.);
     c=mix(c,zon,pow(s,18.)*.35+pow(s,90.)*.3);return c;}`;
   const voeg = (g, m, x = 0, y = 0, z = 0, ouder = scene) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); ouder.add(o); return o; };
@@ -34,22 +37,25 @@ export default function maak() {
   koepel.frustumCulled = false; koepel.renderOrder = -10;
 
   // --- bergketens: elke piek heeft een lichtkant, een schaduwkant en sneeuw ---
-  const keten = (z, breed, y0, pieken, nevel, sneeuw, zaad, fijn = 1, waas = .8) => {
+  const keten = (z, breed, y0, pieken, nevel, sneeuw, zaad, fijn = 1, waas = .8, hol = 1) => {
     const n = 14, pk = Array.from({ length: n }, (_, i) => new THREE.Vector4(...(pieken[i] || [0, -999, 1, 0])));
     const m = voeg(new THREE.PlaneGeometry(breed * 2, 130), new THREE.ShaderMaterial({
-      uniforms: { ...U, pk: { value: pk }, nevel: { value: nevel }, sn: { value: sneeuw }, y0: { value: y0 }, zaad: { value: zaad }, fijn: { value: fijn }, waas: { value: waas } }, transparent: true,
+      uniforms: { ...U, pk: { value: pk }, nevel: { value: nevel }, sn: { value: sneeuw }, y0: { value: y0 }, zaad: { value: zaad }, fijn: { value: fijn }, waas: { value: waas }, hol: { value: hol } }, transparent: true,
       vertexShader: 'varying vec3 w;void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
-      fragmentShader: `${KOP}varying vec3 w;uniform vec4 pk[${n}];uniform float nevel,sn,y0,zaad,fijn,waas;
+      fragmentShader: `${KOP}varying vec3 w;uniform vec4 pk[${n}];uniform float nevel,sn,y0,zaad,fijn,waas,hol;
         float zig(float x,float s){return abs(fract(x*s)-.5)*2.;}
-        void main(){vec2 p=w.xy;float best=-1e3,x0=0.,ph=0.,sc=1.;float ruw=(fbm2(p*fijn*vec2(.32,.16)+zaad)-.5);
-        for(int i=0;i<${n};i++){vec4 k=pk[i];float dx=p.x-k.x;float t=k.y-abs(dx)*k.z*(dx<0.?1.:k.w)+(ruw*2.6*smoothstep(0.,4.,abs(dx)*fijn)+(n2(vec2(p.x*fijn*1.7+k.x,zaad))-.5)*.9*smoothstep(0.,1.,abs(dx)*fijn))/fijn*k.z;if(i==0||t>p.y||(best<p.y&&t>best)){best=t;x0=k.x;ph=k.y;sc=k.z;}}
+        void main(){vec2 p=w.xy;float best=-1e3,x0=0.,ph=0.,sc=1.;float ruw=lf(p.x*fijn*.3,zaad);
+        for(int i=0;i<${n};i++){vec4 k=pk[i];float dx=p.x-k.x;float t=k.y-pow(abs(dx),hol)*k.z*(dx<0.?1.:k.w)+lf(p.x*fijn*.42+k.x,zaad)*4.2*smoothstep(0.,2.5,abs(dx)*fijn)/fijn*k.z;if(i==0||t>p.y||(best<p.y&&t>best)){best=t;x0=k.x;ph=k.y;sc=k.z;}}
         float d=best-p.y,aa=fwidth(p.y);float al=smoothstep(0.,aa*1.6,d);if(al<.01)discard;
-        float af=ph-p.y;float rug=x0+(fbm2(vec2(p.y*.33*fijn+zaad*3.,x0))-.5)*af*.95/sc*.8;
+        float af=ph-p.y;float rug=x0+lf(p.y*.3*fijn+zaad*3.,x0)*min(af,12./fijn)*1.1/sc;
         float kant=smoothstep(-.06,.06,p.x-rug);
         // zijribben
-        float rib=smoothstep(.0,.05,sin(fijn*((p.x-x0)*1.15+p.y*(p.x<rug?.95:-.95)/sc)+fbm2(p*.4*fijn+zaad)*5.)-.55)*smoothstep(1.5,5.,af*fijn);
-        float sch=clamp(kant+(kant>.5?-rib*.45:rib*.55),0.,1.);
-        vec3 rots=mix(mix(ver,lichtk,.38)*.95,mix(schaduw,dicht,.28),sch);
+        float zij=p.x<rug?1.:-1.;
+        // rotsvlakken: scheve driehoeken die met de helling meelopen, elk met een eigen tint
+        vec2 fq=vec2((p.x-x0)*zij*.62*sc+p.y*.52,p.y*.4-(p.x-x0)*zij*.16)*fijn*.62+vec2(lf(p.y*fijn*.5,zaad+zij),lf(p.x*fijn*.5,zaad))*.9;vec2 fi=floor(fq),ff=fract(fq);float vlak=h21(fi+(ff.x+ff.y>1.?vec2(17.3,5.1):vec2(0.))+x0);
+        float rib=smoothstep(.8,2.5,af*fijn)*(vlak>.72?1.:vlak>.4?.42:0.);
+        float sch=clamp(kant+(kant>.5?-rib*.3:rib*.4),0.,1.);
+        float grein=(n2(p*fijn*vec2(3.,9.))-.5)*.05;vec3 rots=(1.+grein)*mix(mix(ver,lichtk,.38)*.95,mix(schaduw,dicht,.28),sch);
         float lijn=sn*(.75+.5*n2(vec2(x0,3.)))*(1.+.62*(zig(p.x+ruw*3.,.17*fijn)-.5)+.3*(zig(p.x+ruw,.43*fijn)-.5));
         float s=smoothstep(.0,.08,lijn-af);vec3 wit=mix(mix(vec3(1.),lichtk,.3)*1.03,mix(vec3(.82,.88,1.),schaduw,.38),sch);
         vec3 c=mix(rots,wit,s);
@@ -76,9 +82,10 @@ export default function maak() {
     fragmentShader: `${KOP}varying float k,y,r;uniform float nevel;void main(){vec3 d=mix(dicht,schaduw,.1+.16*r);vec3 l=mix(d,lichtk*vec3(.62,.86,.5),.3+.2*r);vec3 c=mix(d*.86,l,k*(.35+.65*y));c=mix(c,mix(ver,horizon,.35),clamp(nevel+(1.-y)*nevel*.7,0.,1.));gl_FragColor=vec4(c,1.);}` });
   const heuvel = (z, breed, f, nevel, n, sMin, sMax, open = () => true) => {
     const N = 160, P = [], I = []; for (let i = 0; i <= N; i++) { const x = lerp(-breed, breed, i / N); P.push(x, f(x), z, x, -14, z); if (i < N) I.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
-    voeg(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...U, nevel: { value: nevel } }, vertexShader: 'varying vec3 w;void main(){w=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
-      fragmentShader: `${KOP}varying vec3 w;uniform float nevel;void main(){float s=fbm2(w.xy);vec3 d=mix(dicht,schaduw,.12);vec3 c=mix(d*.9,mix(d,lichtk*vec3(.62,.86,.5),.42),smoothstep(.36,.68,fbm2(vec2(w.x*.3+w.y*.5,w.y*1.3)))*.8);c=mix(c,mix(ver,horizon,.35),nevel);gl_FragColor=vec4(c,1.);}` }));
+    const g = new THREE.BufferGeometry(), top = []; for (let i = 0; i < P.length; i += 6) top.push(P[i + 1], P[i + 1]); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('top', new THREE.Float32BufferAttribute(top, 1)); g.setIndex(I);
+    voeg(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...U, nevel: { value: nevel } }, vertexShader: 'attribute float top;varying float t;varying vec3 w;void main(){t=top;w=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
+      fragmentShader: `${KOP}varying vec3 w;varying float t;uniform float nevel;void main(){float af=t-w.y;vec3 d=mix(dicht,schaduw,.1);vec3 gr=mix(d,lichtk*vec3(.6,.86,.46),.62);float g1=af+lf(w.x*.22,floor(w.z-.5))*1.4;vec3 c=mix(gr*1.12,gr*.8,smoothstep(0.,.16,g1));c=mix(c,mix(gr,d,.55),smoothstep(.55,.7,g1));c=mix(c,mix(gr,d,.82),smoothstep(1.5,1.7,g1+lf(w.x*.4,5.)*1.2));c=mix(c,d*.82,smoothstep(2.9,3.2,g1+lf(w.x*.3,8.)*1.6));
+c=mix(c,mix(ver,horizon,.35),nevel);gl_FragColor=vec4(c,1.);}` }));
     const l = [[], [], []], m = new THREE.Matrix4();
     for (let i = 0; i < n * 3 && l[0].length + l[1].length + l[2].length < n; i++) { const x = (R() * 2 - 1) * breed; if (!open(x)) continue; const s = lerp(sMin, sMax, R() * R()), diep = R(); l[i % 3].push([x, f(x) - .15 * s - diep * sMin * 1.3, z + .1 + diep * 1.4, s]); }
     const M = bosM(nevel); l.forEach((q, i) => { const o = new THREE.InstancedMesh(dennen[i], M, q.length); q.forEach(([x, y, zz, s], j) => o.setMatrixAt(j, m.makeScale(s, s, s).setPosition(x, y, zz))); o.frustumCulled = false; scene.add(o); });
@@ -104,11 +111,11 @@ export default function maak() {
     fragmentShader: `${KOP}uniform float eigen;varying vec3 n,k,w;void main(){vec3 m=normalize(n)*(gl_FrontFacing?1.:-1.);float d=dot(m,normalize(vec3(-.75,.5,.42)));float t=smoothstep(-.12,-.06,d)*.5+smoothstep(.42,.48,d)*.5;
       vec3 c=k*mix(mix(schaduw,vec3(1.),.22)*.82,mix(vec3(1.),lichtk,.5)*1.12,t);vec3 v=normalize(cameraPosition-w);c+=lichtk*pow(1.-max(dot(m,v),0.),4.)*.3;c=mix(c,k*1.5,eigen);gl_FragColor=vec4(c,1.);}` });
   {
-    keten(TZ, 40, -3, [[TX + 6.5, TOP - 6.5, 1.7, 1], [TX + .3, TOP + .1, 2.5, .9], [TX - 2.7, TOP - 9.5, 2.4, 1.2], [TX + 3.4, TOP - 10.5, 2, 1]], 0, 3.4, 13, 2.6, .35);
+    keten(TZ, 40, -3, [[TX + 7.5, TOP - 5, .75, 1], [TX + .3, TOP - .45, 1.15, 1], [TX - 3.4, TOP - 11, 1.1, 1], [TX + 3.8, TOP - 11.5, .9, 1]], 0, 3.4, 13, 2.2, .35, 1.6);
     const l = [], v = (g, k, x, y, z) => l.push(verf(g.translate(x, y, z), k)); const s = new THREE.Shape([[-.55, 0], [.55, 0], [.55, .55], [0, 1.2], [-.55, .55]].map(q => new THREE.Vector2(...q)));
     v(new THREE.ExtrudeGeometry(s, { depth: 1.1, bevelEnabled: false }), '#a8623f', 0, 0, -.5); for (const q of [-1, 1]) { const d = new THREE.BoxGeometry(1.02, .09, 1.4); d.rotateZ(-q * .87); v(d, '#ffffff', q * .33, .92, .05); }
     v(new THREE.BoxGeometry(.24, .42, .05), '#5a3326', -.2, .21, .62); v(new THREE.CylinderGeometry(.018, .022, 1.9, 8), '#5a3326', -.95, .95, .3);
-    const hut = new THREE.Group(); hut.position.set(TX + .3, TOP - .75, TZ + .5); hut.rotation.y = -.35; voeg(verf(new THREE.SphereGeometry(1, 24, 14).scale(1.12, .62, .8), '#ffffff'), kleurM(), TX + .22, TOP - 1.22, TZ + .4); hut.scale.setScalar(.88); scene.add(hut); voeg(voegSamen(l), kleurM(), 0, 0, 0, hut);
+    const hut = new THREE.Group(); hut.position.set(TX + .3, TOP - .75, TZ + .5); hut.rotation.y = -.35; voeg(verf(new THREE.SphereGeometry(1, 24, 14).scale(.8, .62, .7), '#ffffff'), kleurM(), TX + .22, TOP - 1.22, TZ + .35); hut.scale.setScalar(.88); scene.add(hut); voeg(voegSamen(l), kleurM(), 0, 0, 0, hut);
     voeg(verf(new THREE.BoxGeometry(.26, .24, .05), '#ffd77a'), kleurM({ eigen: 1 }), .22, .36, .62, hut); voeg(verf(new THREE.PlaneGeometry(.85, .46, 14, 1).translate(.425, 0, 0), '#ef5a42'), kleurM({ wap: .1 }), -.93, 1.63, .3, hut);
   }
   { // tent en kampvuur
@@ -153,7 +160,7 @@ export default function maak() {
 
   let dv = 13; const kijk = V(), tmp = C('#fff');
   return {
-    scene, camera, sfeer: 380, gloed: .38, drempel: .98, vignet: .16, diepte: .1, opzij: .07, omlaag: .05,
+    scene, camera, gloed: .34, drempel: .98, vignet: .24, diepte: .14, warm: .3, stralen: { plek: new THREE.Vector2(.3, .8), drempel: 1.02, kracht: .5 }, opzij: .07, omlaag: .05,
     status: p => `${(Math.round(p * 240) * 10).toLocaleString('nl-BE')} m`,
     maat(a) { camera.fov = a < 1 ? 46 : 34; dv = a < 1 ? lerp(17, 14, smooth(.45, 1, a)) : 14; ballon.x0 = a < 1 ? -.3 : .2; },
     zet(p, t, klaar) {
@@ -166,7 +173,8 @@ export default function maak() {
       const v = Math.sin(t * .9) > .1 && !klaar ? .75 + .4 * Math.sin(t * 31) * Math.sin(t * 17) : .001; ballon.vlam.scale.setScalar(Math.max(.001, v));
       scene.kamp.vuur.forEach((o, j) => o.scale.set(1, .85 + .25 * Math.sin(t * 9 + j * 2) * Math.sin(t * 5.3), 1));
       vogels.forEach(g => { const a = t * .06 + (g.i > 3 ? 2.6 : 0), k = g.i > 3 ? g.i - 4 : g.i; g.position.set(((a * 9 + 14) % 44) - 22 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * .8 - Math.ceil(k / 2) * .5, cy + 2.6 + (g.i > 3 ? 1.6 : 0) + Math.sin(t * .5 + g.i) * .25 - Math.ceil(k / 2) * .3, -15); g.v.forEach((w, j) => { w.rotation.z = (j ? -1 : 1) * (.25 + .45 * Math.sin(t * 5 + g.i * .9)); }); });
-      camera.position.set(Math.sin(t * .1) * .5, cy + 1.1, dv); camera.lookAt(kijk.set(0, cy + .75, -4));
+      camera.position.set(Math.sin(t * .1) * .5, cy + 1.1, dv); camera.lookAt(kijk.set(0, cy + .75, -4)); camera.updateMatrixWorld();
+      const z = kijk.copy(U.zonP.value).multiplyScalar(500).add(camera.position).project(camera); this.stralen.plek.set(z.x * .5 + .5, z.y * .5 + .5);
     },
   };
 }

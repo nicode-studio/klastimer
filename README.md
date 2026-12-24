@@ -25,4 +25,6 @@ npm run build    # website klaarzetten in dist/
 
 Een wereld geeft een `scene`, een `camera` en een functie `zet(voortgang, tijd, klaar, dt)` terug. Een nieuwe wereld is dus één bestand, één regel in `index.js` en één kaartbeeld in `public/beeld/`.
 
-Sneltoetsen: spatie (start en pauze), W (wereld), G (geluid), S (seconden), F (volledig scherm).
+De achtergrondmuziek staat standaard uit. Ze wordt live opgewekt in `src/kern/geluid.js`; daar staan ook de akkoorden per wereld.
+
+Sneltoetsen: spatie (start en pauze), W (wereld), G (muziek), S (seconden), F (volledig scherm).

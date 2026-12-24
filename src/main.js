@@ -44,7 +44,7 @@ async function kies(id) {
   }
   if (ik !== beurt) return;
   info = nieuw; wereld = gebouwd[nieuw.id];
-  podium.toon(wereld); geluid.sfeer(wereld.sfeer); bewaar({ wereld: info.id });
+  podium.toon(wereld); geluid.sfeer(info.id); bewaar({ wereld: info.id });
   $('bWereld').querySelector('img').src = beeldVan(info.id);
   $('bWereld').querySelector('span').textContent = info.naam;
   $('bWereld').setAttribute('aria-label', `Wereld kiezen, nu ${info.naam}`);
@@ -114,8 +114,8 @@ timer.on(e => {
   zeker = false; toon();
 });
 
-const start = duur => { sluit(); geluid.init(); timer.start(duur); };
-const pauze = () => { geluid.init(); timer.state === 'paused' ? timer.resume() : timer.pause(); };
+const start = duur => { sluit(); if (geluid.on) geluid.init(); timer.start(duur); };
+const pauze = () => { if (geluid.on) geluid.init(); timer.state === 'paused' ? timer.resume() : timer.pause(); };
 $('bMin').onclick = () => timer.setMinutes(timer.minutes - 1);
 $('bPlus').onclick = () => timer.setMinutes(timer.minutes + 1);
 $('schuif').oninput = e => timer.setMinutes(+e.target.value);
@@ -127,12 +127,12 @@ $('bStop').onclick = () => { zeker = true; toon(); $('bNee').focus(); };
 $('bNee').onclick = () => { zeker = false; toon(); };
 $('bJa').onclick = $('bOpnieuw').onclick = () => timer.stop();
 
-const schakelaar = (id, doe) => {
+const schakelaar = (id, doe, sleutel = id) => {
   const zet = v => { $(id).setAttribute('aria-pressed', v); doe(v); };
-  $(id).onclick = () => { zet(!aan(id)); bewaar({ [id]: aan(id) }); };
-  if (begin[id] !== undefined) zet(begin[id]);
+  $(id).onclick = () => { zet(!aan(id)); bewaar({ [sleutel]: aan(id) }); };
+  if (begin[sleutel] !== undefined) zet(begin[sleutel]);
 };
-schakelaar('bGeluid', v => geluid.set(v));
+schakelaar('bGeluid', v => { if (v && navigator.userActivation?.isActive !== false) geluid.init(); geluid.set(v); }, 'muziek');
 schakelaar('bSec', () => { vorigeTijd = ''; klok(); });
 if (!document.documentElement.requestFullscreen) $('bVol').hidden = true;
 $('bVol').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => {}); };

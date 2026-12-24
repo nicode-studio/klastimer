@@ -7,9 +7,33 @@ export const maakLicht = o => ({
   uT: { value: 0 }, zon: { value: (o.zon || V(-.6, .55, .35)).clone().normalize() }, zonK: { value: C(o.zonK || '#fff0cc') },
   hemelK: { value: C(o.hemelK || '#a9c8e8') }, grondK: { value: C(o.grondK || '#6f8a4a') },
   mistK: { value: C(o.mistK || '#dcebf2') }, mistD: { value: o.mistD ?? .016 }, wind: { value: 1 },
+  sk: { value: null }, skM: { value: new THREE.Matrix4() }, skA: { value: 0 },
 });
 
 const LICHT = `uniform float uT,mistD,wind;uniform vec3 zon,zonK,hemelK,grondK,mistK;`;
+// Zonneschaduw, één keer gebakken in een dieptekaart (24 bits in RGB).
+const SK = `uniform sampler2D sk;uniform mat4 skM;uniform float skA;
+  float skD(vec2 p){return dot(texture2D(sk,p).rgb,vec3(1.,1./255.,1./65025.));}
+  float zonvrij(vec3 w,float bias,float r,float ruis){if(skA<.5)return 1.;vec3 p=(skM*vec4(w,1.)).xyz*.5+.5;if(p.x<.01||p.x>.99||p.y<.01||p.y>.99)return 1.;
+    float s=0.;float c=cos(ruis*6.28),n=sin(ruis*6.28);for(int i=0;i<8;i++){float k=float(i)+.5;float a=k*2.39996,q=sqrt(k/8.)*r;vec2 o=mat2(c,n,-n,c)*vec2(cos(a),sin(a))*q;s+=step(p.z-bias,skD(p.xy+o));}
+    vec2 e=smoothstep(.01,.05,p.xy)*smoothstep(.99,.95,p.xy);return mix(1.,s/8.,e.x*e.y);}`;
+const DIEP = `
+#ifdef DIEP
+  float z=gl_FragCoord.z;vec3 e=fract(z*vec3(1.,255.,65025.));e.xy-=e.yz/255.;gl_FragColor=vec4(e,1.);return;
+#endif
+`;
+
+// Tekent de meegegeven voorwerpen vanuit de zon. Het landschap staat stil, dus dat hoeft maar af en toe.
+export function bakSchaduw(r, scene, L, werpers, { midden = V(0, 0, -8), straal = 24, maat = 4096 } = {}) {
+  const t = L.sk.value ? L.doel : new THREE.WebGLRenderTarget(maat, maat, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const c = new THREE.OrthographicCamera(-straal, straal, straal, -straal, 1, 140), oud = new Map(), zicht = [], kleur = r.getClearColor(new THREE.Color()), a = r.getClearAlpha();
+  c.position.copy(midden).addScaledVector(L.zon.value, 70); c.lookAt(midden); c.updateMatrixWorld();
+  const mee = new Set(); werpers.forEach(o => o.traverse(q => mee.add(q)));
+  scene.traverse(o => { if (!o.isMesh && !o.isPoints) return; if (mee.has(o)) { oud.set(o, o.material); const m = o.material.clone(); m.defines = { ...m.defines, DIEP: 1 }; m.side = THREE.DoubleSide; m.alphaToCoverage = false; o.material = m; } else if (o.visible) { zicht.push(o); o.visible = false; } });
+  r.setRenderTarget(t); r.setClearColor('#fff', 1); r.clear(); r.render(scene, c); r.setRenderTarget(null); r.setClearColor(kleur, a);
+  oud.forEach((m, o) => { o.material.dispose(); o.material = m; }); zicht.forEach(o => { o.visible = true; });
+  L.doel = t; L.sk.value = t.texture; L.skM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); L.skA.value = 1;
+}
 const MIST = `vec3 mist(vec3 c,float d){return mix(c,mistK,1.-exp(-pow(d*mistD,1.35)));}`;
 // Trage wolkenschaduwen die over het land trekken.
 const WOLKSCHADUW = `float ws(vec2 p){return mix(.62,1.,smoothstep(.36,.6,n2(p*.075+vec2(uT*.03,uT*.012))*.7+n2(p*.19+vec2(uT*.045,3.))*.3));}`;
@@ -33,12 +57,12 @@ export function tekening(L, { kleur, glans = 0, rand = .25, licht = 0, wolk = 1,
       #endif
       p=modelMatrix*p;${buig ? `p.x+=sin(uT*1.4+p.x*.7+p.z*.5)*${buig.toFixed(3)}*max(0.,position.y);` : ''}
       vP=p.xyz;vN=normalize(mat3(modelMatrix)*n);vec4 m=viewMatrix*p;vD=-m.z;gl_Position=projectionMatrix*m;}`,
-    fragmentShader: `${LICHT}varying vec3 vN,vP,vK;varying float vD;uniform float glans,rand,eigen;${RUIS}${MIST}${WOLKSCHADUW}
-      void main(){vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.),v=normalize(cameraPosition-vP);
-      float d=dot(n,zon)*.5+.5;d=smoothstep(.28,.86,d)${wolk ? '*ws(vP.xz)' : ''};
+    fragmentShader: `${LICHT}varying vec3 vN,vP,vK;varying float vD;uniform float glans,rand,eigen;${RUIS}${MIST}${WOLKSCHADUW}${SK}
+      void main(){${DIEP}vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.),v=normalize(cameraPosition-vP);
+      float d=dot(n,zon)*.5+.5;d=smoothstep(.36,.9,d)${wolk ? '*ws(vP.xz)*zonvrij(vP+n*.05,.0012,.0011,h21(gl_FragCoord.xy))' : ''};
       vec3 om=mix(grondK*.75,hemelK,n.y*.5+.5);
       vec3 k=vK*(1.+.12*(n3(vP*4.)-.5)+.1*(n3(vP*17.)-.5));
-      vec3 c=k*(om*.62+zonK*d*.95);
+      vec3 c=k*(om*.56+zonK*d*1.08);
       float r=pow(1.-max(dot(n,v),0.),3.);c+=mix(hemelK,zonK,.5)*r*rand*(.35+.65*d);
       c+=zonK*pow(max(dot(n,normalize(zon+v)),0.),70.)*glans*d;
       c+=vK*eigen;gl_FragColor=vec4(mist(c,vD),1.);}`,
@@ -91,12 +115,16 @@ export function grond(L, veld, h, { x0 = -90, x1 = 90, z0 = -150, z1 = 16, nx = 
   return new THREE.Mesh(g, new THREE.ShaderMaterial({
     uniforms: { ...L, ...veld },
     vertexShader: 'varying vec3 vP,vN;varying float vD;void main(){vP=position;vN=normal;vec4 m=viewMatrix*vec4(position,1.);vD=-m.z;gl_Position=projectionMatrix*m;}',
-    fragmentShader: `${LICHT}varying vec3 vP,vN;varying float vD;${RUIS}${VELD}${MIST}${WOLKSCHADUW}
+    fragmentShader: `${LICHT}varying vec3 vP,vN;varying float vD;${RUIS}${VELD}${MIST}${WOLKSCHADUW}${SK}
       float pad(vec2 p){return ${pad};}
-      void main(){vec3 n=normalize(vN);float d=smoothstep(.1,.95,dot(n,zon))*ws(vP.xz)*schaduw(vP.xz);
-      vec3 k=veld(vP.xz);float streep=n2(vP.xz*vec2(3.,11.))*.5+n2(vP.xz*vec2(9.,30.))*.5;k*=mix(.8,1.12,streep);
-      float pd=pad(vP.xz);k=mix(k,vec3(.72,.52,.3)*(.85+.3*n2(vP.xz*6.)),pd);
-      vec3 c=k*(hemelK*.5+zonK*d*1.02);gl_FragColor=vec4(mist(c,vD),1.);}`,
+      void main(){vec3 n=normalize(vN);float d=smoothstep(.1,.95,dot(n,zon))*ws(vP.xz)*mix(1.,schaduw(vP.xz),.55)*zonvrij(vP,.0016,.0016,h21(gl_FragCoord.xy));
+      vec3 k=veld(vP.xz);
+      // verre akkers en hagen
+      float vv=smoothstep(-34.,-52.,vP.z);if(vv>0.){vec2 q=vP.xz*vec2(.085,.06);q+=.35*(vec2(n2(q*1.3),n2(q*1.3+7.))-.5);vec2 id=floor(q),f=fract(q);float t=h21(id);vec3 a=t<.3?vec3(.86,.72,.27):t<.55?vec3(.33,.55,.2):t<.8?vec3(.52,.68,.26):vec3(.74,.76,.38);a*=.9+.14*sin((t>.5?f.x:f.y)*60.);vec2 e=min(f,1.-f);float haag=smoothstep(.07,.03,min(e.x,e.y));a=mix(a,vec3(.12,.27,.11),haag*.85);k=mix(k,a*.8,vv);}float streep=n2(vP.xz*vec2(3.,11.))*.5+n2(vP.xz*vec2(9.,30.))*.5;k*=mix(.8,1.12,streep);
+      float pd=pad(vP.xz);// aarden pad met platte keien
+      if(pd>0.){vec2 q=vP.xz*vec2(2.3,1.9),b=floor(q);float d1=9.,d2=9.;float t=0.;for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 o=b+vec2(i,j);vec2 m=o+.5+.36*(vec2(h21(o),h21(o+9.))-.5)*2.-q;float l=length(m);if(l<d1){d2=d1;d1=l;t=h21(o+4.);}else d2=min(d2,l);}
+        float kei=smoothstep(.06,.17,d2-d1)*step(.22,t);vec3 aa=vec3(.62,.44,.26)*(.8+.35*n2(vP.xz*9.)),ks=mix(vec3(.72,.66,.56),vec3(.86,.78,.64),t)*(.86+.2*n2(vP.xz*14.));k=mix(k,mix(aa,ks,kei),pd);}
+      vec3 c=k*(hemelK*.44+zonK*d*1.1);gl_FragColor=vec4(mist(c,vD),1.);}`,
   }));
 }
 
@@ -113,15 +141,15 @@ export function gras(L, veld, h, ok, { n = 60000, R = rng(5), hoog = .34, plek }
   g.setAttribute('plek', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('vorm', new THREE.InstancedBufferAttribute(b, 3)); g.instanceCount = m;
   const q = new THREE.Mesh(g, new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms: { ...L, ...veld },
-    vertexShader: `${LICHT}attribute vec4 plek;attribute vec3 vorm;varying vec3 vK;varying float vD;${RUIS}${VELD}${WOLKSCHADUW}
+    vertexShader: `${LICHT}attribute vec4 plek;attribute vec3 vorm;varying vec3 vK;varying float vD;${RUIS}${VELD}${WOLKSCHADUW}${SK}
       void main(){float y=position.y,H=vorm.x;vec3 w=plek.xyz;float ver=length(cameraPosition-w);
       float br=.034*(1.+ver*.055);vec2 r=vec2(cos(plek.w),sin(plek.w));
       float vlaag=n2(w.xz*.22+vec2(-uT*.75,uT*.2));float bg=(.12+vlaag*.62*wind+.07*sin(uT*2.6+plek.w*3.))*y*y*H*1.5;
       vec3 p=w+vec3(r.x*position.x*br,y*H,r.y*position.x*br);p.xz+=vec2(.92,.3)*bg+r.yx*vec2(1.,-1.)*(vorm.y-.5)*.5*y*y*H;p.y-=bg*bg*.7;
-      vec3 k=veld(w.xz);float d=ws(w.xz)*schaduw(w.xz);
+      vec3 k=veld(w.xz);float d=ws(w.xz)*mix(1.,schaduw(w.xz),.55)*zonvrij(w+vec3(0.,y*H,0.),.0016,.0024,vorm.y);
       vec3 punt=k*vec3(1.32,1.24,1.)+vec3(.05,.045,0.)*vlaag;k=mix(k*.5,punt,smoothstep(0.,1.,y))*(.86+.28*vorm.z);
       vec3 v=normalize(w-cameraPosition);float tegen=pow(max(dot(v,zon),0.),3.);
-      vK=k*(hemelK*.5+zonK*d*(1.02+.7*tegen*y))+zonK*vlaag*y*.05*d;
+      vK=k*(hemelK*.44+zonK*d*(1.1+.7*tegen*y))+zonK*vlaag*y*.05*d;
       vec4 q=viewMatrix*vec4(p,1.);vD=-q.z;gl_Position=projectionMatrix*q;}`,
     fragmentShader: `${LICHT}varying vec3 vK;varying float vD;${MIST}void main(){gl_FragColor=vec4(mist(vK,vD),1.);}`,
   }));
@@ -132,7 +160,7 @@ export function gras(L, veld, h, ok, { n = 60000, R = rng(5), hoog = .34, plek }
 const bladT = () => {
   const c = document.createElement('canvas'), R = rng(8); c.width = c.height = 128;
   const x = c.getContext('2d'); x.fillStyle = '#fff';
-  for (let i = 0; i < 34; i++) { const a = R() * 6.283, r = Math.sqrt(R()) * 42; x.save(); x.translate(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); x.rotate(R() * 6.283); x.beginPath(); x.ellipse(0, 0, 13 + R() * 6, 6.5 + R() * 3, 0, 0, 7); x.fill(); x.restore(); }
+  for (let i = 0; i < 46; i++) { const a = R() * 6.283, r = Math.sqrt(R()) * 47; x.save(); x.translate(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); x.rotate(a + (R() - .5) * 1.6); const l = 10 + R() * 5, b = 4.4 + R() * 2; x.beginPath(); x.moveTo(-l, 0); x.quadraticCurveTo(-l * .1, -b * 2, l, 0); x.quadraticCurveTo(-l * .1, b * 2, -l, 0); x.fill(); x.restore(); }
   const t = new THREE.CanvasTexture(c); t.generateMipmaps = true; return t;
 };
 
@@ -160,10 +188,10 @@ export function kruinen(L, bomen, R = rng(3)) {
       void main(){u=uv;vN=nn;vK=kk;vec3 w=plek.xyz;float f=n2(w.xz*.4+vec2(-uT*.6,w.y*.6));w.x+=(f-.4)*.16*wind*min(plek.w*3.,1.);w.y+=sin(uT*1.7+w.x*3.+w.z)*.016*wind;vP=w;
       float a=h21(plek.xz)*6.28+sin(uT*1.3+w.x*2.)*.1*wind;vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy*plek.w;
       vec4 m=viewMatrix*vec4(w,1.);m.xy+=q;vD=-m.z;gl_Position=projectionMatrix*m;}`,
-    fragmentShader: `${LICHT}uniform sampler2D blad;varying vec2 u;varying vec3 vN,vK,vP;varying float vD;${RUIS}${MIST}${WOLKSCHADUW}
-      void main(){float a=texture2D(blad,u).a;if(a<.45)discard;vec3 n=normalize(vN);float d=dot(n,zon)*.5+.5;
-      d=(smoothstep(.3,.62,d)*.5+smoothstep(.62,.95,d)*.5)*ws(vP.xz);
-      vec3 om=mix(grondK*.7,hemelK,n.y*.5+.5);vec3 c=vK*(om*.55+zonK*d*1.12);
+    fragmentShader: `${LICHT}uniform sampler2D blad;varying vec2 u;varying vec3 vN,vK,vP;varying float vD;${RUIS}${MIST}${WOLKSCHADUW}${SK}
+      void main(){float a=texture2D(blad,u).a;if(a<.45)discard;${DIEP}vec3 n=normalize(vN);float d=dot(n,zon)*.5+.5;
+      d=(smoothstep(.3,.62,d)*.5+smoothstep(.62,.95,d)*.5)*ws(vP.xz);d*=mix(.3,1.,zonvrij(vP+n*.12+zon*.16,.003,.0022,h21(gl_FragCoord.xy)));
+      vec3 om=mix(grondK*.7,hemelK,n.y*.5+.5);vec3 c=vK*(om*.5+zonK*d*1.25);
       vec3 v=normalize(cameraPosition-vP);c+=vK*zonK*pow(max(dot(-v,zon),0.),2.)*.4;
       gl_FragColor=vec4(mist(c,vD),smoothstep(.45,.6,a));}`,
   }));
